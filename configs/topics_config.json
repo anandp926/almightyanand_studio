@@ -1,0 +1,22 @@
+{
+  "pillar_keywords": {
+    "finance": ["rbi", "bank", "scam", "fraud", "cyber", "penalty", "mandate", "tax", "charge", "debit", "upi", "card"],
+    "technology": ["ai", "tool", "hack", "update", "google", "microsoft", "deepseek", "chatgpt", "gemini", "cyberattack", "security", "zero-day", "agent"],
+    "career": ["job", "salary", "layoff", "promotion", "corporate", "remote", "productivity", "interview"],
+    "mythic": ["hanuman", "mahabharat", "ramayan", "krishna", "shiva", "arjuna", "karna", "history", "temple", "mythology"]
+  },
+  "direct_feeds": [
+    {"url": "https://www.rbi.org.in/pressreleases_rss.xml", "source": "rbi_press_releases", "pillar": null},
+    {"url": "https://www.rbi.org.in/notifications_rss.xml", "source": "rbi_notifications", "pillar": null},
+    {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null},
+    {"url": "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms", "source": "economic_times_tech", "pillar": null},
+    {"url": "https://blog.google/rss/", "source": "google_blog", "pillar": null},
+    {"url": "https://techcrunch.com/feed/", "source": "techcrunch", "pillar": null},
+    {"url": "https://www.theverge.com/rss/index.xml", "source": "the_verge", "pillar": null}
+  ],
+  "google_news_queries": [
+    {"query": "OpenAI+OR+Google+Gemini+OR+DeepSeek+OR+AI+agent+launch", "pillar": "technology"},
+    {"query": "RBI+OR+UPI+OR+cyber+scam+alert+India", "pillar": "finance"},
+    {"query": "new+free+AI+tool+OR+developer+breakthrough", "pillar": "technology"}
+  ]
+}

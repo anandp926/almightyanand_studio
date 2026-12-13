@@ -28,6 +28,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 from agents.memory_store import MemoryStore
@@ -73,6 +74,32 @@ GOOGLE_NEWS_QUERIES: List[Tuple[str, str]] = [
     ("RBI+OR+UPI+OR+cyber+scam+alert+India", "finance"),
     ("new+free+AI+tool+OR+developer+breakthrough", "technology"),
 ]
+
+TOPICS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "configs" / "topics_config.json"
+
+
+def load_topics_config(path: Path = TOPICS_CONFIG_PATH) -> Tuple[dict, List[Tuple[str, str, Optional[str]]], List[Tuple[str, str]]]:
+    """Load pillar keywords, RSS feeds, and search queries from JSON (with safe defaults)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        kw = data.get("pillar_keywords") or PILLAR_KEYWORDS
+        feeds = [
+            (f["url"], f["source"], f.get("pillar"))
+            for f in (data.get("direct_feeds") or [])
+            if f.get("url") and f.get("source")
+        ] or DIRECT_FEEDS
+        queries = [
+            (q["query"], q.get("pillar", "technology"))
+            for q in (data.get("google_news_queries") or [])
+            if q.get("query")
+        ] or GOOGLE_NEWS_QUERIES
+        return kw, feeds, queries
+    except Exception:
+        return PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES
+
+
+PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES = load_topics_config()
+
 
 # Filter out corporate PR fluff, executive interviews, and sponsored articles
 PR_INTERVIEW_PATTERNS = [
