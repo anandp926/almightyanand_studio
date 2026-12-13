@@ -98,6 +98,7 @@ class ShotCard:
     speaker: str = "narrator"
     role: str = "build"
     tts_text: str = ""
+    visual_type: str = ""
     is_original_generated: bool = True
 
 
@@ -608,6 +609,7 @@ Return valid JSON with:
     "speaker": {speaker_field},
     "role": "hook" for the first cue, "reveal" for the cue that delivers the key fact, "cta" for the last cue, otherwise "build",
     "visual_prompt": "Cinematic physical scene, objects, lighting and characters ONLY",
+    "visual_type": "pulse_network | warning_shield | stat_counter | flow_diagram | mythic_aura | divine_clash | svg_rath | svg_hanuman | svg_krishna_arjun",
     "narration_cue": "Exact sentence(s) from short_01_script_hinglish for this cut, Roman script",
     "tts_text": "The SAME sentence(s) for the voice engine: every Hindi word in Devanagari, every English word and brand name kept in English letters exactly as in narration_cue, same figures, same meaning, nothing added. Example: narration_cue 'RBI ne naya rule jaari kiya hai' -> tts_text 'RBI ने नया rule जारी किया है'"
   }}
@@ -685,6 +687,15 @@ Return valid JSON with:
                 if source_context
                 else verify_ungrounded(live_data, title)
             )
+            if not problems and attempt < MAX_GROUNDING_ATTEMPTS:
+                cues_check = [c for c in (live_data.get("scene_cues") or []) if isinstance(c, dict)]
+                bad_tts = [
+                    f"scene {idx}: tts_text must write EVERY Hindi word in Devanagari (no Romanized Hindi like hai/ki/kiye/hota)"
+                    for idx, c in enumerate(cues_check, 1)
+                    if not validate_tts_text(str(c.get("tts_text") or ""), str(c.get("narration_cue") or ""))
+                ]
+                if bad_tts:
+                    problems = bad_tts[:3]
             if not problems:
                 break
             log.warning(f"⚠️ Fact-check failed (attempt {attempt}/{MAX_GROUNDING_ATTEMPTS}): {problems}")
@@ -729,6 +740,7 @@ Return valid JSON with:
                 speaker=speaker,
                 role=role,
                 tts_text=tts_text,
+                visual_type=str(cue.get("visual_type") or "").strip(),
             )))
         # Exactly one hook (first) and one cta (last); the LLM sometimes labels several.
         if shot_cards:

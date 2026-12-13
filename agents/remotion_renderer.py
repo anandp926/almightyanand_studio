@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import List, Optional
 
 from agents import audio_design
+from agents.caption_sync import align_cues_with_whisper, extract_word_timings
 from agents.editor_ffmpeg import EditorFFmpeg, plan_scene_durations
 from agents.playbook import load_playbook
-from agents.settings import STUDIO_ROOT, ffmpeg_bin
+from agents.settings import STUDIO_ROOT, env, ffmpeg_bin
 
 log = logging.getLogger("remotion_renderer")
 
@@ -117,6 +118,9 @@ def render_with_remotion(
         seg_durations = plan_scene_durations(vt.speech_durations, len(cards), total_duration)
         roles = [c.get("role", "build") for c in cards]
 
+        whisper_words = extract_word_timings(voice_wav)
+        synced_cues = align_cues_with_whisper(vt.cues, whisper_words)
+
         scene_starts = []
         cursor = 0.0
         for d in seg_durations:
@@ -134,6 +138,23 @@ def render_with_remotion(
             pb,
         )
 
+        # Use CodeMotionShort when visualType/visual_type is present or RENDER_STYLE=code_motion
+        valid_svg_types = {
+            "pulse_network", "warning_shield", "stat_counter", "flow_diagram",
+            "mythic_aura", "divine_clash", "svg_rath", "svg_hanuman", "svg_krishna_arjun",
+        }
+        use_code_motion = (
+            env("RENDER_STYLE", "").lower() == "code_motion"
+            or any((c.get("visualType") or c.get("visual_type")) in valid_svg_types for c in cards)
+        )
+        composition_id = "CodeMotionShort" if use_code_motion else "ViralShort"
+        default_svg = {
+            "hook": "warning_shield" if category == "finance" else "mythic_aura" if category == "mythic" else "pulse_network",
+            "build": "flow_diagram",
+            "reveal": "divine_clash" if category == "mythic" else "stat_counter",
+            "cta": "mythic_aura" if category == "mythic" else "pulse_network",
+        }
+
         # Build Remotion scene props & copy media into public/job_id/
         scenes_props = []
         total_frames = math.ceil(total_duration * FPS)
@@ -147,11 +168,8 @@ def render_with_remotion(
             s_end_f = frames_used + frames
             frames_used += frames
 
-            dst_name = f"scene_{i+1:02d}{src_media.suffix.lower()}"
-            shutil.copy2(src_media, job_public / dst_name)
-
             chunks = []
-            for c_start, c_end, c_text in vt.cues:
+            for c_start, c_end, c_text in synced_cues:
                 cf_start = int(round(c_start * FPS))
                 cf_end = int(round(c_end * FPS))
                 if cf_end <= s_start_f or cf_start >= s_end_f:
@@ -162,15 +180,34 @@ def render_with_remotion(
                     "text": c_text,
                 })
 
-            scenes_props.append({
-                "durationInFrames": frames,
-                "role": card.get("role", "build"),
-                "badgeText": str(card.get("badge_text", "UPDATE")).upper(),
-                "overlayText": str(card.get("overlay_text", "")),
-                "mediaSrc": f"{production_id}/{dst_name}",
-                "isVideo": src_media.suffix.lower() in VIDEO_EXTS,
-                "captionChunks": chunks,
-            })
+            if use_code_motion:
+                vtype = card.get("visualType") or card.get("visual_type") or default_svg.get(card.get("role", "build"), "pulse_network")
+                if vtype not in valid_svg_types:
+                    vtype = default_svg.get(card.get("role", "build"), "pulse_network")
+                scene_prop = {
+                    "durationInFrames": frames,
+                    "role": card.get("role", "build"),
+                    "badgeText": str(card.get("badge_text", "UPDATE")).upper(),
+                    "overlayText": str(card.get("overlay_text", "")),
+                    "visualType": vtype,
+                    "captionChunks": chunks,
+                }
+                for opt_k in ("metricLabel", "metricValue", "metricSuffix", "steps"):
+                    if opt_k in card:
+                        scene_prop[opt_k] = card[opt_k]
+                scenes_props.append(scene_prop)
+            else:
+                dst_name = f"scene_{i+1:02d}{src_media.suffix.lower()}"
+                shutil.copy2(src_media, job_public / dst_name)
+                scenes_props.append({
+                    "durationInFrames": frames,
+                    "role": card.get("role", "build"),
+                    "badgeText": str(card.get("badge_text", "UPDATE")).upper(),
+                    "overlayText": str(card.get("overlay_text", "")),
+                    "mediaSrc": f"{production_id}/{dst_name}",
+                    "isVideo": src_media.suffix.lower() in VIDEO_EXTS,
+                    "captionChunks": chunks,
+                })
 
         props_file = job_public / "props.json"
         props_file.write_text(
@@ -183,9 +220,9 @@ def render_with_remotion(
         )
 
         output_mp4.parent.mkdir(parents=True, exist_ok=True)
-        log.info(f"🎬 Rendering Remotion ViralShort -> {output_mp4}")
+        log.info(f"🎬 Rendering Remotion {composition_id} -> {output_mp4}")
         subprocess.run(
-            ["npx", "remotion", "render", "src/index.ts", "ViralShort", str(output_mp4.resolve()), f"--props={props_file.resolve()}"],
+            ["npx", "remotion", "render", "src/index.ts", composition_id, str(output_mp4.resolve()), f"--props={props_file.resolve()}"],
             cwd=str(REMOTION_DIR),
             check=True,
         )
