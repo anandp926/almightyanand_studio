@@ -64,3 +64,21 @@
 6. **Fast Cuts (2.0–2.5s)**: Viewers swipe in 2 seconds without visual movement; scene transitions occur every 2.0 to 2.5s.
 7. **Dual-Format Output**: Every 16:9 breakdown automatically generates 2–3 vertical 9:16 Shorts/Reels with suspense endings.
 8. **Day-1 Revenue**: Tracked affiliate links (AI tools, SaaS, finance) injected into descriptions and pinned comments.
+
+## Production Knowledge & Upgrades (Voice, Remotion & Audio)
+
+- **Google Cloud `Chirp3-HD` Hindi-First Voices** (`agents/voice.py`, `configs/viral_playbook.json`):
+  - `narrator` / `narrator_urgent` → `hi-IN-Chirp3-HD-Fenrir` (strong Indian Hinglish accent, energetic hooks/tech/finance).
+  - `narrator_deep` / `mythic_hero` → `hi-IN-Chirp3-HD-Orus` (deep, firm, authoritative mythic/aura storytelling).
+  - `narrator_smooth` → `hi-IN-Chirp3-HD-Algieba` (smooth Hindi narration for mystery/storytelling).
+  - `select_video_narrator()` picks the voice from the script's content/tone; `Chirp3-HD` does not accept `audioConfig.pitch` (omitted automatically).
+  - Per-segment `-40 dB` silence trimming (`_trim_silence`) removes trailing TTS dead air while keeping intentional `pause_before` suspense pauses (`0.40s` before `reveal`).
+  - `_ROMAN_HINDI_STOPWORDS` in `agents/script_director.py` blocks Romanized Hindi leaks in `tts_text` and triggers an automatic retry so 100% of Hindi words are sent in Devanagari.
+- **Broadcast Vocal Mastering & Mood BGM** (`agents/audio_design.py`):
+  - `_VOX_FILTER` applies `highpass=f=75`, `+3.0 dB @ 135 Hz` mic warmth, `+2.5 dB @ 3.8 kHz` vocal presence, `acompressor`, sidechain BGM ducking, and `-16 LUFS` normalization.
+  - Mood BGM tracks live in `assets/bgm/urgent/`, `assets/bgm/curious/`, and `assets/bgm/calm/`.
+- **Remotion Motion Graphics & Word-Pop Captions** (`remotion/`, `agents/remotion_renderer.py`, `agents/caption_sync.py`):
+  - `RENDER_ENGINE=remotion` (pinned to `remotion@4.0.100` for macOS 13.5 compatibility) renders `CodeMotionShort` (programmatic SVG/HTML/CSS: `pulse_network`, `warning_shield`, `stat_counter`, `flow_diagram`, `mythic_aura`, `divine_clash`, `svg_rath`, `svg_hanuman`, `svg_krishna_arjun`) or `ViralShort` (mixed `.mp4` B-roll + AI/custom images).
+  - `agents/caption_sync.py` uses Groq `whisper-large-v3-turbo` for word-level caption alignment.
+- **Faceless & Host Modes** (`agents/host.py`, `configs/visual_style.json`):
+  - `HOST_ENABLED=false` in `.env` runs 100% faceless full-screen by default; `assets/character/` holds 5 solid-keyed transparent PNG poses (`idle`, `talk`, `hook`, `reveal`, `cta`) when host mode is enabled.
