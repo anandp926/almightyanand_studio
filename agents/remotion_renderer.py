@@ -21,6 +21,7 @@ from agents.caption_sync import align_cues_with_whisper, extract_word_timings
 from agents.editor_ffmpeg import EditorFFmpeg, plan_scene_durations
 from agents.playbook import load_playbook
 from agents.settings import STUDIO_ROOT, env, ffmpeg_bin
+from agents.studio_config import load_studio_config
 
 log = logging.getLogger("remotion_renderer")
 
@@ -88,9 +89,10 @@ def render_with_remotion(
     media_paths: List[Path],
     output_mp4: Path,
     production_id: str = "remotion_job",
-    handle: str = "@almightyanand",
+    handle: Optional[str] = None,
 ) -> Path:
     """Render a full 9:16 Short via Remotion from script_data + media_paths."""
+    handle = handle or load_studio_config().get("handle", "@almightyanand")
     cards = script_data.get("shot_cards") or []
     if not cards or len(media_paths) != len(cards):
         raise ValueError(f"Expected {len(cards)} media paths, got {len(media_paths)}")

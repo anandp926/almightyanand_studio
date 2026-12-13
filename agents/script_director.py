@@ -42,6 +42,7 @@ from typing import List, Optional
 from agents.memory_store import MemoryStore
 from agents.playbook import load_playbook
 from agents.settings import STUDIO_ROOT, env
+from agents.studio_config import load_prompt_rules, load_studio_config, record_prompt_failure
 from agents.voice import ROLES, has_devanagari, infer_role, normalize_digits
 
 logging.basicConfig(
@@ -382,8 +383,12 @@ class ScriptDirector:
 
     @staticmethod
     def _system_prompt() -> str:
+        cfg = load_studio_config()
+        handle = cfg.get("handle", "@almightyanand")
+        learned = load_prompt_rules()
+        extra = ("\nLEARNED RULES FROM PAST RUNS:\n- " + "\n- ".join(learned)) if learned else ""
         return (
-            "You are the Lead Script Director for Almighty Anand (@almightyanand).\n"
+            f"You are the Lead Script Director for Almighty Anand ({handle}).\n"
             "CRITICAL MANDATES:\n"
             "1. Output high-energy, conversational Indian Hinglish (Roman script).\n"
             "2. SCROLL-STOPPING 0-2s HOOK: NEVER start with 'Namaste dosto', 'Welcome back', 'Hello guys', "
@@ -402,6 +407,7 @@ class ScriptDirector:
             "7. CLEAN VISUAL PROMPTS: in every 'visual_prompt' describe ONLY physical objects, scenes, characters, lighting "
             "and abstract symbols. NEVER request text, signs, logos, flowcharts, documents, dashboards, or UI screens.\n"
             "8. Return valid JSON only, with 7 to 8 'scene_cues' ordered 1-to-1 with the narration sentences."
+            + extra
         )
 
     def _post_chat(self, url: str, payload: dict, headers: dict, timeout: int) -> dict:
@@ -698,6 +704,8 @@ Return valid JSON with:
                     problems = bad_tts[:3]
             if not problems:
                 break
+            for prob in problems:
+                record_prompt_failure(prob)
             log.warning(f"⚠️ Fact-check failed (attempt {attempt}/{MAX_GROUNDING_ATTEMPTS}): {problems}")
         if problems:
             raise ScriptGroundingError(f"Script for '{title}' failed the fact-check: {'; '.join(problems)}")

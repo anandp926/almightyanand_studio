@@ -67,8 +67,54 @@ def _audio_files(folder: Path) -> List[Path]:
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_EXTS)
 
 
+def generate_dynamic_bgm(category: str, key: str, duration_s: float = 32.0, playbook: Optional[dict] = None) -> Optional[Path]:
+    """Synthesize a unique procedural BGM bed (chord + pulse) for this specific video."""
+    pb = playbook or load_playbook()
+    mood = pb.get("pillars", {}).get(category, {}).get("bgm_mood", "curious")
+    chords = [
+        (55.0, 110.0, 130.81),     # A minor
+        (65.41, 130.81, 164.81),   # C major
+        (73.42, 146.83, 174.61),   # D minor
+        (98.0, 146.83, 196.0),     # G sus
+    ]
+    idx = int(hashlib.md5(key.encode("utf-8")).hexdigest(), 16)
+    f1, f2, f3 = chords[idx % len(chords)]
+    pulse_hz = 4.0 if mood == "urgent" else (2.2 if mood == "curious" else 0.6)
+    out_dir = STUDIO_ROOT / "data" / "bgm_generated"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"{mood}_{idx % 10000}.mp3"
+    if out_path.exists():
+        return out_path
+    try:
+        ffmpeg = ffmpeg_bin()
+        fc = (
+            f"[0:a]volume=0.35,tremolo=f={pulse_hz}:d=0.55[a0];"
+            f"[1:a]volume=0.20[a1];[2:a]volume=0.14[a2];"
+            f"[a0][a1][a2]amix=inputs=3,lowpass=f=520,afade=t=in:d=0.4,afade=t=out:st={max(1.0, duration_s - 0.5):.1f}:d=0.5"
+        )
+        subprocess.run(
+            [
+                ffmpeg, "-y",
+                "-f", "lavfi", "-i", f"sine=f={f1}:d={duration_s:.1f}",
+                "-f", "lavfi", "-i", f"sine=f={f2}:d={duration_s:.1f}",
+                "-f", "lavfi", "-i", f"sine=f={f3}:d={duration_s:.1f}",
+                "-filter_complex", fc,
+                "-c:a", "libmp3lame", "-b:a", "128k", str(out_path),
+            ],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+        return out_path
+    except Exception as e:
+        log.warning(f"Dynamic BGM generation failed ({e})")
+        return None
+
+
 def pick_bgm(category: str, key: str, playbook: Optional[dict] = None) -> Optional[Path]:
-    """One track for this video: the pillar's mood folder first, then assets/bgm/ itself."""
+    """One track for this video: procedural if DYNAMIC_BGM=true, else mood folder, else assets/bgm/."""
+    if env_bool("DYNAMIC_BGM", False):
+        dyn = generate_dynamic_bgm(category, key, playbook=playbook)
+        if dyn:
+            return dyn
     pb = playbook or load_playbook()
     mood = pb.get("pillars", {}).get(category, {}).get("bgm_mood", "curious")
     candidates = _audio_files(BGM_DIR / mood) or _audio_files(BGM_DIR)

@@ -1,0 +1,12 @@
+{
+  "handle": "@almightyanand",
+  "llm_model": "openai/gpt-oss-120b",
+  "groq_fallback_model": "openai/gpt-oss-20b",
+  "zoom_amount": 0.06,
+  "caption_color": "#FFE500",
+  "qa": {
+    "min_distinct_scenes": 5,
+    "min_subtitles": 5,
+    "min_audio_mean_db": -45.0
+  }
+}
