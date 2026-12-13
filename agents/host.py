@@ -71,6 +71,27 @@ def load_host_zone() -> dict:
     return {**DEFAULT_ZONE, **{k: v for k, v in zone.items() if not k.startswith("_")}}
 
 
+def _circle_badge(src: Path, dst: Path, size: int = 210) -> Path:
+    """Turn an opaque rectangular character_ref into a clean circular avatar badge with a subtle ring."""
+    from PIL import ImageDraw, ImageOps
+
+    img = Image.open(src).convert("RGBA")
+    # If already has meaningful transparency, keep it as-is.
+    alpha = img.getchannel("A")
+    if alpha.getextrema()[0] < 200:
+        return src
+    sq = ImageOps.fit(img, (size, size), centering=(0.5, 0.2))
+    mask = Image.new("L", (size, size), 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.ellipse([4, 4, size - 5, size - 5], fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(sq, (0, 0), mask)
+    draw = ImageDraw.Draw(out)
+    draw.ellipse([3, 3, size - 4, size - 4], outline=(245, 158, 11, 235), width=5)
+    out.save(dst, "PNG")
+    return dst
+
+
 def find_poses(character_dir: Optional[Path] = None, legacy: Optional[Path] = None) -> Dict[str, Path]:
     """{pose name: png}. Always has 'idle' when any character art exists."""
     folder = character_dir or CHARACTER_DIR
@@ -199,6 +220,10 @@ def build_host_track(
     can_talk = any(name == "talk" or name.endswith("_talk") for name in frames)
     has_roles = any(name in frames for name in ("hook", "reveal", "cta"))
     if not can_talk and not has_roles:
+        badge_path = tmp_dir / "host" / "host_circle_badge.png"
+        badge = _circle_badge(poses["idle"], badge_path, size=220)
+        if badge == badge_path:
+            return HostTrack(["-loop", "1", "-framerate", "30", "-t", f"{total_duration:.2f}", "-i", str(badge)], x, y, False)
         return HostTrack(["-loop", "1", "-framerate", "30", "-t", f"{total_duration:.2f}", "-i", str(frames["idle"])], x, y, False)
 
     envelope = mouth_envelope(voice_wav) if can_talk else []

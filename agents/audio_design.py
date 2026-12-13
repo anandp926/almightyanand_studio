@@ -112,6 +112,17 @@ def ensure_sfx(ffmpeg: Optional[str] = None) -> Dict[str, Path]:
     return result
 
 
+# Broadcast/aura vocal mastering chain: remove sub-rumble, add 135Hz mic warmth,
+# boost 3.8kHz presence for clarity over BGM, and compress for punchy loudness.
+_VOX_FILTER = (
+    "aresample=48000,aformat=channel_layouts=stereo,"
+    "highpass=f=75,"
+    "equalizer=f=135:width_type=o:width=1.2:g=3.0,"
+    "equalizer=f=3800:width_type=o:width=1.4:g=2.5,"
+    "acompressor=threshold=-18dB:ratio=3.5:attack=8:release=120:makeup=2.5dB"
+)
+
+
 def build_audio_graph(
     voice_idx: int,
     bgm_idx: Optional[int] = None,
@@ -134,12 +145,12 @@ def build_audio_graph(
     mix_inputs: List[str] = ["[vox]"]
 
     if bgm_idx is not None:
-        parts.append(f"[{voice_idx}:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[vox][sc]")
+        parts.append(f"[{voice_idx}:a]{_VOX_FILTER},asplit=2[vox][sc]")
         parts.append(f"[{bgm_idx}:a]aresample=48000,aformat=channel_layouts=stereo,volume={bgm_volume:.3f}[bed]")
         parts.append("[bed][sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=350[duck]")
         mix_inputs.append("[duck]")
     else:
-        parts.append(f"[{voice_idx}:a]aresample=48000,aformat=channel_layouts=stereo[vox]")
+        parts.append(f"[{voice_idx}:a]{_VOX_FILTER}[vox]")
 
     def place(idx: int, times: List[float], volume: float, tag: str):
         if not times:

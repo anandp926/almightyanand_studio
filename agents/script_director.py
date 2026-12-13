@@ -328,11 +328,22 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
     return problems
 
 
+_ROMAN_HINDI_STOPWORDS = frozenset({
+    "kya", "aap", "aapke", "aapka", "aapki", "hai", "hain", "ho", "hota", "hoti", "hote",
+    "kiye", "kiya", "ki", "ka", "ke", "ko", "se", "mein", "par", "aur", "bhi", "nahi",
+    "kar", "rahe", "raha", "rahi", "seekha", "batao", "badhega", "badhegi", "dekho",
+    "suno", "bhai", "dosto", "abhi", "phir", "kaise", "kyun", "kab", "kahan", "yeh",
+    "woh", "jab", "tab", "agar", "toh", "bas", "ek", "ruko", "jaari", "naya", "nayi",
+    "naye", "paisa", "paise", "kat", "sakte", "sakta", "wala", "wale", "wali",
+})
+
+
 def validate_tts_text(tts_text: str, caption: str) -> bool:
     """
     True when `tts_text` is a safe spoken version of `caption`. The caption is
     the fact-checked line; the voice track must not say more than it does:
       - it must contain Devanagari (otherwise it adds nothing over the caption),
+      - it must not leave common Hindi words in Romanized Latin script,
       - every figure in it must be in the caption,
       - every English (Latin-script) word in it must be in the caption,
       - its length must be comparable.
@@ -345,6 +356,8 @@ def validate_tts_text(tts_text: str, caption: str) -> bool:
         return False
     caption_words = set(re.findall(r"[a-z]+", caption.lower()))
     tts_latin = set(re.findall(r"[a-z]{2,}", tts_text.lower()))
+    if tts_latin & _ROMAN_HINDI_STOPWORDS:
+        return False
     if not tts_latin <= caption_words:
         return False
     ratio = len(tts_text.split()) / max(1, len(caption.split()))
@@ -394,7 +407,16 @@ class ScriptDirector:
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode())
-        return json.loads(data["choices"][0]["message"]["content"])
+        content = data["choices"][0]["message"]["content"].strip()
+        if content.startswith("```"):
+            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
+        try:
+            return json.loads(content)
+        except json.JSONDecodeError:
+            start, end = content.find("{"), content.rfind("}")
+            if start != -1 and end > start:
+                return json.loads(content[start : end + 1])
+            raise
 
     def call_live_llm(self, prompt: str) -> dict:
         payload = {
@@ -436,32 +458,45 @@ class ScriptDirector:
             raise RuntimeError("GROQ_API_KEY is not configured and OmniRoute is unreachable.")
 
         last_error: Optional[Exception] = None
+        groq_payload = {
+            **payload,
+            "model": env("GROQ_MODEL", LLM_MODEL),
+            "max_tokens": 8192,
+            "reasoning_effort": "low",
+        }
         for attempt in range(1, 4):
             try:
                 result = self._post_chat(
                     "https://api.groq.com/openai/v1/chat/completions",
-                    payload,
+                    groq_payload,
                     {
                         "Authorization": f"Bearer {self.groq_key}",
                         "Content-Type": "application/json",
                         "User-Agent": "AlmightyAnandStudio/2.0",
                     },
-                    timeout=30,
+                    timeout=45,
                 )
                 log.info("✅ LLM response received via Groq")
                 return result
             except urllib.error.HTTPError as he:
                 last_error = he
+                detail = he.read().decode("utf-8", errors="replace")[:300]
                 if he.code == 429:
                     wait_time = (2 ** attempt) * 1.5
                     log.warning(f"Groq 429 Rate Limit. Backing off {wait_time:.1f}s...")
+                    groq_payload["model"] = "openai/gpt-oss-20b"
                     time.sleep(wait_time)
                 else:
-                    log.warning(f"Groq API call attempt {attempt} failed: {he}")
+                    log.warning(f"Groq API call attempt {attempt} failed ({he.code}): {detail}")
+                    if he.code == 400 and "response_format" in groq_payload:
+                        groq_payload = {k: v for k, v in groq_payload.items() if k != "response_format"}
+                    elif groq_payload.get("model") != "openai/gpt-oss-20b":
+                        groq_payload["model"] = "openai/gpt-oss-20b"
                     time.sleep(1.5)
             except Exception as e:
                 last_error = e
                 log.warning(f"Groq API call attempt {attempt} failed: {e}")
+                groq_payload["model"] = "openai/gpt-oss-20b"
                 time.sleep(1.5)
 
         raise RuntimeError(f"All LLM routing failed: {last_error}")

@@ -13,7 +13,7 @@
     }
   },
   "host_zone": {
-    "_comment": "Area kept clear in every image for the on-screen host. Pixels on the 1080x1920 frame.",
+    "_comment": "Area kept clear in every image for the on-screen host. Set enabled=true to show the animated host.",
     "enabled": true,
     "x": 40,
     "bottom": 1440,

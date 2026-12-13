@@ -90,6 +90,27 @@ class QAJudge:
             log.warning(f"Failed to probe duration for {file_path}: {e}")
         return 0.0
 
+    def probe_audio_levels(self, file_path: Path) -> Tuple[bool, str]:
+        """Verify voice track is audible and not silent/corrupt."""
+        if not file_path.exists():
+            return False, "Audio FAIL: voice file missing"
+        try:
+            res = subprocess.run(
+                [self.ffmpeg, "-i", str(file_path), "-af", "volumedetect", "-f", "null", "-"],
+                stderr=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                text=True,
+            )
+            mean_m = re.search(r"mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", res.stderr)
+            max_m = re.search(r"max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", res.stderr)
+            if not mean_m or not max_m:
+                return False, "Audio FAIL: could not measure voice volume"
+            mean_db, max_db = float(mean_m.group(1)), float(max_m.group(1))
+            ok = mean_db > -45.0 and max_db > -20.0
+            return ok, f"Audio {'PASS' if ok else 'FAIL'}: mean={mean_db}dB, max={max_db}dB"
+        except Exception as e:
+            return False, f"Audio FAIL: {e}"
+
     def extract_keyframes(self, video_path: Path, output_dir: Path, total_dur: float) -> List[Path]:
         output_dir.mkdir(parents=True, exist_ok=True)
         keyframes = []
@@ -218,6 +239,9 @@ class QAJudge:
         duration_valid = (video_dur >= (voice_dur - 0.2)) and (video_dur > 5.0)
         notes.append(f"Duration {'PASS' if duration_valid else 'FAIL'}: video={video_dur}s, voice={voice_dur}s")
 
+        audio_valid, audio_note = self.probe_audio_levels(voice_path)
+        notes.append(audio_note)
+
         scene_hashes = set()
         if scenes_dir.exists():
             for f in scenes_dir.glob("*.jpg"):
@@ -245,6 +269,7 @@ class QAJudge:
 
         checks = {
             "duration_valid": duration_valid,
+            "audio_valid": audio_valid,
             "scene_variety_valid": scene_variety_valid,
             "sources_valid": sources_valid,
             "subtitles_valid": subtitles_valid,

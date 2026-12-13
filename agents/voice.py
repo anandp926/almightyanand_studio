@@ -40,17 +40,19 @@ log = logging.getLogger("voice")
 
 SARVAM_URL = "https://api.sarvam.ai/text-to-speech"
 SARVAM_MAX_CHARS = 2500
+GOOGLE_TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
+GOOGLE_TTS_MAX_CHARS = 5000
 PRONUNCIATION_PATH = STUDIO_ROOT / "configs" / "pronunciation.json"
 
 DEFAULT_VOICE = {
     "voice": "hi-IN-MadhurNeural", "rate": "+8%", "pitch": "+2Hz",
-    "sarvam_speaker": "shubh", "pace": 1.05,
+    "sarvam_speaker": "shubh", "google_voice": "hi-IN-Chirp3-HD-Fenrir", "google_pitch": 0.0, "pace": 1.04,
 }
 DEFAULT_DELIVERY = {
-    "hook": {"pace": 1.06, "pause_before": 0.0},
-    "build": {"pace": 1.0, "pause_before": 0.08},
-    "reveal": {"pace": 0.93, "pause_before": 0.35},
-    "cta": {"pace": 1.0, "pause_before": 0.15},
+    "hook": {"pace": 1.08, "pause_before": 0.0},
+    "build": {"pace": 1.02, "pause_before": 0.05},
+    "reveal": {"pace": 0.92, "pause_before": 0.40},
+    "cta": {"pace": 1.02, "pause_before": 0.12},
     "take": {"pace": 0.97, "pause_before": 0.30},      # the creator's own line, added at review
 }
 ROLES = tuple(DEFAULT_DELIVERY.keys())
@@ -112,6 +114,41 @@ def apply_pronunciations(text: str, lexicon: Dict[str, str]) -> str:
     return text
 
 
+_MYTHIC_RE = re.compile(
+    r"\b(hanuman|mahabharat|ramayan|krishna|shiva|arjuna?|karna?|bhima?|lanka|aura|mythic|history)\b"
+    r"|हनुमान|महाभारत|रामायण|कृष्ण|शिव|अर्जुन|कर्ण|लंका|इतिहास|वरदान|भगवान|कांप",
+    re.IGNORECASE,
+)
+_URGENT_RE = re.compile(
+    r"\b(scam|fraud|otp|freeze|alert|warning|danger|hack|cyber|rbi|upi|bank|arrest|lose|lost)\b"
+    r"|सावधान|खतरा|फ्रॉड|स्कैम|पैसे कट|बैंक|चेतावनी|तुरंत|अलर्ट",
+    re.IGNORECASE,
+)
+_SMOOTH_STORY_RE = re.compile(
+    r"\b(story|mystery|secret|memory|memories|dream|alone|emotion|truth|lie|heart)\b"
+    r"|कहानी|रहस्य|यादें|याद|सपना|झूठ|सच|दिल|अकेला|जज़्बात",
+    re.IGNORECASE,
+)
+_GENERIC_NARRATORS = {"", "narrator", "narrator_urgent", "narrator_deep", "narrator_smooth", "host"}
+
+
+def select_video_narrator(cards: List[dict], default_speaker: str, voices: dict) -> str:
+    """
+    Pick the clearest Hindi-first voice for the whole video based on script tone/content.
+    Priority: smooth/clear Hindi pronunciation first, then Hinglish energy.
+    """
+    full_text = " ".join(
+        f"{c.get('tts_text', '')} {c.get('narration_cue', '')}" for c in cards
+    )
+    if _MYTHIC_RE.search(full_text) and "narrator_deep" in voices:
+        return "narrator_deep"
+    if _URGENT_RE.search(full_text) and "narrator_urgent" in voices:
+        return "narrator_urgent"
+    if _SMOOTH_STORY_RE.search(full_text) and "narrator_smooth" in voices:
+        return "narrator_smooth"
+    return default_speaker
+
+
 def build_segments(shot_cards: List[dict], category: str, playbook: Optional[dict] = None) -> List[VoiceSegment]:
     """One VoiceSegment per shot card that has a narration cue, with pace and pause resolved."""
     pb = playbook or load_playbook()
@@ -120,9 +157,11 @@ def build_segments(shot_cards: List[dict], category: str, playbook: Optional[dic
     default_speaker = pb.get("pillars", {}).get(category, {}).get("default_speaker", "narrator")
 
     cards = [c for c in shot_cards if (c.get("narration_cue") or "").strip()]
+    script_narrator = select_video_narrator(cards, default_speaker, voices)
     segments = []
     for i, card in enumerate(cards):
-        speaker = card.get("speaker") or default_speaker
+        raw_speaker = (card.get("speaker") or "").strip()
+        speaker = script_narrator if raw_speaker in _GENERIC_NARRATORS else raw_speaker
         role = card.get("role") if card.get("role") in ROLES else infer_role(i, len(cards))
         cfg = {**DEFAULT_VOICE, **voices.get(speaker, {})}
         role_cfg = {**DEFAULT_DELIVERY["build"], **delivery.get(role, {})}
@@ -244,17 +283,112 @@ class EdgeProvider:
         return out
 
 
+class GoogleTTSProvider:
+    name = "google"
+
+    def __init__(self, api_key: str, lexicon: Optional[Dict[str, str]] = None):
+        self.api_key = api_key
+        self.lexicon = lexicon if lexicon is not None else load_pronunciations()
+
+    def text_for(self, segment: VoiceSegment) -> str:
+        text = segment.tts_text or segment.caption
+        text = apply_pronunciations(text, self.lexicon)
+        return re.sub(r"\s+", " ", text).strip()[:GOOGLE_TTS_MAX_CHARS]
+
+    def _request(self, payload: dict) -> bytes:
+        req = urllib.request.Request(
+            f"{GOOGLE_TTS_URL}?key={self.api_key}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode())
+        audio_b64 = data.get("audioContent") or ""
+        if not audio_b64:
+            raise VoiceError("Google TTS returned no audio")
+        return base64.b64decode(audio_b64)
+
+    def synthesize_sync(self, segment: VoiceSegment, voice_cfg: dict, out_path: Path) -> Path:
+        voice_name = voice_cfg.get("google_voice") or DEFAULT_VOICE["google_voice"]
+        lang_code = "-".join(voice_name.split("-")[:2]) if "-" in voice_name else "hi-IN"
+        pitch = max(-20.0, min(20.0, float(voice_cfg.get("google_pitch", DEFAULT_VOICE["google_pitch"]))))
+        audio_cfg = {
+            "audioEncoding": "MP3",
+            "speakingRate": max(0.25, min(2.0, segment.pace)),
+            "sampleRateHertz": 24000,
+        }
+        if "Chirp3" not in voice_name and pitch != 0.0:
+            audio_cfg["pitch"] = pitch
+        payload = {
+            "input": {"text": self.text_for(segment)},
+            "voice": {"languageCode": lang_code, "name": voice_name},
+            "audioConfig": audio_cfg,
+        }
+        try:
+            audio = self._request(payload)
+        except urllib.error.HTTPError as he:
+            detail = he.read().decode("utf-8", errors="replace")[:300]
+            raise VoiceError(f"Google TTS HTTP {he.code}: {detail}") from he
+        except VoiceError:
+            raise
+        except Exception as e:
+            raise VoiceError(f"Google TTS request failed: {e}") from e
+        out = out_path.with_suffix(".mp3")
+        out.write_bytes(audio)
+        self._trim_silence(out)
+        return out
+
+    @staticmethod
+    def _trim_silence(mp3_path: Path) -> None:
+        """Trim leading and trailing dead air so cuts stay tight."""
+        import subprocess
+        from agents.settings import ffmpeg_bin
+
+        trimmed = mp3_path.with_suffix(".trim.mp3")
+        af = (
+            "silenceremove=start_periods=1:start_threshold=-40dB,"
+            "areverse,silenceremove=start_periods=1:start_threshold=-40dB,areverse"
+        )
+        try:
+            subprocess.run(
+                [ffmpeg_bin(), "-y", "-i", str(mp3_path), "-af", af, str(trimmed)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+            )
+            if trimmed.exists() and trimmed.stat().st_size > 500:
+                trimmed.replace(mp3_path)
+            else:
+                trimmed.unlink(missing_ok=True)
+        except Exception:
+            trimmed.unlink(missing_ok=True)
+
+    async def synthesize(self, segment: VoiceSegment, voice_cfg: dict, out_path: Path) -> Path:
+        return await asyncio.to_thread(self.synthesize_sync, segment, voice_cfg, out_path)
+
+
 def get_providers() -> list:
     """Providers to try, in order, for a whole video."""
     choice = (env("TTS_PROVIDER", "auto") or "auto").lower()
-    key = env("SARVAM_API_KEY")
+    sarvam_key = env("SARVAM_API_KEY")
+    google_key = env("GOOGLE_TTS_API_KEY")
     if choice == "edge":
         return [EdgeProvider()]
     if choice == "sarvam":
-        if not key:
+        if not sarvam_key:
             raise VoiceError("TTS_PROVIDER=sarvam but SARVAM_API_KEY is not set")
-        return [SarvamProvider(key)]
-    return [SarvamProvider(key), EdgeProvider()] if key else [EdgeProvider()]
+        return [SarvamProvider(sarvam_key)]
+    if choice == "google":
+        if not google_key:
+            raise VoiceError("TTS_PROVIDER=google but GOOGLE_TTS_API_KEY is not set")
+        return [GoogleTTSProvider(google_key)]
+    providers = []
+    if sarvam_key:
+        providers.append(SarvamProvider(sarvam_key))
+    if google_key:
+        providers.append(GoogleTTSProvider(google_key))
+    providers.append(EdgeProvider())
+    return providers
 
 
 async def synthesize_all(segments: List[VoiceSegment], out_dir: Path, playbook: Optional[dict] = None, providers: Optional[list] = None):

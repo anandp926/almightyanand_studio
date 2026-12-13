@@ -66,27 +66,44 @@
       "rate": "+8%",
       "pitch": "+2Hz",
       "sarvam_speaker": "shubh",
-      "pace": 1.08
+      "google_voice": "hi-IN-Chirp3-HD-Fenrir",
+      "google_pitch": 0.0,
+      "pace": 1.04
+    },
+    "narrator_smooth": {
+      "voice": "hi-IN-MadhurNeural",
+      "rate": "+4%",
+      "pitch": "+0Hz",
+      "sarvam_speaker": "shubh",
+      "google_voice": "hi-IN-Chirp3-HD-Algieba",
+      "google_pitch": 0.0,
+      "pace": 0.98
     },
     "narrator_urgent": {
       "voice": "hi-IN-MadhurNeural",
       "rate": "+11%",
       "pitch": "+3Hz",
       "sarvam_speaker": "shubh",
-      "pace": 1.12
+      "google_voice": "hi-IN-Chirp3-HD-Fenrir",
+      "google_pitch": 0.0,
+      "pace": 1.1
     },
     "narrator_deep": {
       "voice": "hi-IN-MadhurNeural",
       "rate": "+2%",
       "pitch": "-4Hz",
       "sarvam_speaker": "ratan",
-      "pace": 0.98
+      "google_voice": "hi-IN-Chirp3-HD-Orus",
+      "google_pitch": 0.0,
+      "pace": 0.94
     },
     "tech_expert": {
       "voice": "en-IN-PrabhatNeural",
       "rate": "+7%",
       "pitch": "+0Hz",
       "sarvam_speaker": "aditya",
+      "google_voice": "hi-IN-Chirp3-HD-Fenrir",
+      "google_pitch": 0.0,
       "pace": 1.05
     },
     "female_host": {
@@ -94,13 +111,17 @@
       "rate": "+8%",
       "pitch": "+2Hz",
       "sarvam_speaker": "ritu",
-      "pace": 1.08
+      "google_voice": "hi-IN-Chirp3-HD-Kore",
+      "google_pitch": 0.0,
+      "pace": 1.06
     },
     "female_tech": {
       "voice": "en-IN-NeerjaNeural",
       "rate": "+7%",
       "pitch": "+1Hz",
       "sarvam_speaker": "priya",
+      "google_voice": "hi-IN-Chirp3-HD-Aoede",
+      "google_pitch": 0.0,
       "pace": 1.05
     },
     "mythic_hero": {
@@ -108,40 +129,46 @@
       "rate": "+0%",
       "pitch": "-6Hz",
       "sarvam_speaker": "ratan",
-      "pace": 0.95
+      "google_voice": "hi-IN-Chirp3-HD-Orus",
+      "google_pitch": 0.0,
+      "pace": 0.92
     },
     "villain_heavy": {
       "voice": "en-IN-PrabhatNeural",
       "rate": "-4%",
       "pitch": "-10Hz",
       "sarvam_speaker": "kabir",
-      "pace": 0.92
+      "google_voice": "hi-IN-Chirp3-HD-Orus",
+      "google_pitch": 0.0,
+      "pace": 0.90
     },
     "skeptic_friend": {
       "voice": "hi-IN-MadhurNeural",
       "rate": "+12%",
       "pitch": "+5Hz",
       "sarvam_speaker": "rahul",
-      "pace": 1.12
+      "google_voice": "hi-IN-Chirp3-HD-Puck",
+      "google_pitch": 0.0,
+      "pace": 1.1
     }
   },
   "delivery": {
     "_comment": "Per scene role: pace multiplier on the speaker's base pace, and silence (seconds) inserted before the line.",
     "hook": {
-      "pace": 1.06,
+      "pace": 1.08,
       "pause_before": 0.0
     },
     "build": {
-      "pace": 1.0,
-      "pause_before": 0.08
+      "pace": 1.02,
+      "pause_before": 0.05
     },
     "reveal": {
-      "pace": 0.93,
-      "pause_before": 0.35
+      "pace": 0.92,
+      "pause_before": 0.4
     },
     "cta": {
-      "pace": 1.0,
-      "pause_before": 0.15
+      "pace": 1.02,
+      "pause_before": 0.12
     }
   },
   "host_speakers": [

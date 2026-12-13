@@ -42,7 +42,7 @@ from agents.host import HostTrack, SpeechSpan
 from agents.media_dispatcher import MediaDispatcher, work_dir
 from agents.playbook import load_playbook
 from agents.qa_judge import QAJudge, QAJudgeReport
-from agents.settings import STUDIO_ROOT, env_bool, ffmpeg_bin
+from agents.settings import STUDIO_ROOT, env, env_bool, ffmpeg_bin
 from agents.voice import VoiceSegment
 
 logging.basicConfig(
@@ -258,7 +258,7 @@ class EditorFFmpeg:
             "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
             "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
             "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-            "Style: Default,Arial,52,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,80,80,360,1\n\n"
+            "Style: Default,Arial,60,&H0000E5FF,&H000000FF,&H00000000,&H99000000,-1,0,0,0,100,100,1,0,1,6,3,2,70,70,390,1\n\n"
             "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
         )
         with open(output_ass_path, "w", encoding="utf-8") as f:
@@ -297,7 +297,7 @@ class EditorFFmpeg:
         w, h = WIDTH, HEIGHT
         frame_entries = []
 
-        font_header = _load_font(44)
+        font_header = _load_font(50)
         font_badge = _load_font(24)
 
         accent_colors = [
@@ -313,32 +313,71 @@ class EditorFFmpeg:
             accent = accent_colors[i % len(accent_colors)]
             overlay_text = sanitize_text_for_render(card.get("overlay_text", f"SCENE {i+1}"))
             badge_text = sanitize_text_for_render(card.get("badge_text", "UPDATE")).upper()
+            custom_media = Path(card["media_path"]) if card.get("media_path") else None
 
-            # 1. Base image from generated media
-            if i < len(generated_scene_images) and generated_scene_images[i].exists():
+            if custom_media and custom_media.exists() and custom_media.suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"}:
+                ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                v_draw = ImageDraw.Draw(ov)
+                for row in range(0, 380, 4):
+                    v_draw.rectangle([0, row, w, row + 4], fill=(8, 10, 18, int(190 * (1.0 - row / 380.0))))
+                for row in range(1320, 1740, 4):
+                    v_draw.rectangle([0, row, w, row + 4], fill=(8, 10, 18, int(150 * ((row - 1320) / 420.0))))
+                badge_width = min(420, max(190, len(badge_text) * 18 + 56))
+                v_draw.rounded_rectangle([70, 120, 70 + badge_width, 182], radius=16, fill=(20, 24, 38, 235), outline=accent + (255,), width=3)
+                v_draw.text((96, 136), badge_text, font=font_badge, fill=accent + (255,))
+                v_draw.text((70 + badge_width + 26, 138), "@almightyanand", font=font_badge, fill=(226, 232, 240, 255))
+                v_draw.text((73, 208), overlay_text, font=font_header, fill=(0, 0, 0, 255))
+                v_draw.text((70, 205), overlay_text, font=font_header, fill=(255, 255, 255, 255))
+                ov_path = tmp_dir / f"scene_{i+1:02d}_ov.png"
+                ov.save(ov_path, "PNG")
+                clip_out = tmp_dir / f"scene_{i+1:02d}.mp4"
+                subprocess.run(
+                    [
+                        self.ffmpeg, "-y",
+                        "-stream_loop", "-1", "-t", f"{durations[i]:.3f}", "-i", str(custom_media),
+                        "-loop", "1", "-t", f"{durations[i]:.3f}", "-i", str(ov_path),
+                        "-filter_complex",
+                        f"[0:v]fps={FPS},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},"
+                        f"eq=contrast=1.08:saturation=1.18[bg];[bg][1:v]overlay=0:0:shortest=1,format=yuv420p[v]",
+                        "-map", "[v]", "-an", "-c:v", "libx264", "-preset", "fast", "-crf", "20", str(clip_out),
+                    ],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+                )
+                frame_entries.append((clip_out, durations[i]))
+                continue
+
+            # 1. Base image from custom photo or generated media
+            if custom_media and custom_media.exists():
+                raw_bg = Image.open(custom_media).convert("RGB")
+                img = ImageOps.fit(raw_bg, (w, h), centering=(0.5, 0.35))
+            elif i < len(generated_scene_images) and generated_scene_images[i].exists():
                 raw_bg = Image.open(generated_scene_images[i]).convert("RGB")
                 img = ImageOps.fit(raw_bg, (w, h), centering=(0.5, 0.35))
             else:
                 raise RuntimeError(f"Scene {i+1} has no generated image; refusing to render a blank frame.")
 
-            # 2. Dark bands for text legibility
+            # 2. Smooth top/bottom gradient bands for text legibility (no harsh flat box)
             vignette = Image.new("RGBA", (w, h), (0, 0, 0, 0))
             v_draw = ImageDraw.Draw(vignette)
-            v_draw.rectangle([0, 0, w, 360], fill=(0, 0, 0, 160))
-            v_draw.rectangle([0, 1380, w, 1680], fill=(0, 0, 0, 110))
+            for row in range(0, 380, 4):
+                alpha = int(190 * (1.0 - row / 380.0))
+                v_draw.rectangle([0, row, w, row + 4], fill=(8, 10, 18, alpha))
+            for row in range(1320, 1740, 4):
+                alpha = int(150 * ((row - 1320) / 420.0))
+                v_draw.rectangle([0, row, w, row + 4], fill=(8, 10, 18, alpha))
             img = Image.alpha_composite(img.convert("RGBA"), vignette).convert("RGB")
 
             draw = ImageDraw.Draw(img)
 
-            # 3. Top safe zone: badge & creator handle (y: 130 - 200)
-            badge_width = min(420, max(200, len(badge_text) * 18 + 50))
-            draw.rectangle([70, 130, 70 + badge_width, 195], fill=(20, 24, 38), outline=accent, width=2)
-            draw.text((95, 145), badge_text, font=font_badge, fill=accent)
-            draw.text((70 + badge_width + 30, 148), "@almightyanand", font=font_badge, fill=(226, 232, 240))
+            # 3. Top safe zone: rounded pill badge & creator handle (y: 120 - 185)
+            badge_width = min(420, max(190, len(badge_text) * 18 + 56))
+            draw.rounded_rectangle([70, 120, 70 + badge_width, 182], radius=16, fill=(20, 24, 38), outline=accent, width=3)
+            draw.text((96, 136), badge_text, font=font_badge, fill=accent)
+            draw.text((70 + badge_width + 26, 138), "@almightyanand", font=font_badge, fill=(226, 232, 240))
 
-            # 4. Headline banner (y: 220 - 320)
-            draw.text((72, 222), overlay_text, font=font_header, fill=(0, 0, 0))  # drop shadow
-            draw.text((70, 220), overlay_text, font=font_header, fill=(255, 255, 255))
+            # 4. Headline banner (y: 205 - 310)
+            draw.text((73, 208), overlay_text, font=font_header, fill=(0, 0, 0))  # drop shadow
+            draw.text((70, 205), overlay_text, font=font_header, fill=(255, 255, 255))
 
             frame_path = tmp_dir / f"scene_{i+1:02d}.jpg"
             img.save(frame_path, quality=92)
@@ -403,23 +442,33 @@ class EditorFFmpeg:
         up_w = int(WIDTH * ZOOM_SUPERSAMPLE) // 2 * 2
         up_h = int(HEIGHT * ZOOM_SUPERSAMPLE) // 2 * 2
 
+        roles = scene_roles or ["build"] * len(frame_entries)
         chains = []
         scene_starts: List[float] = []
         frames_so_far = 0
         total_frames = math.ceil(target_duration * FPS)
-        for i, (_, dur) in enumerate(frame_entries):
+        for i, (path, dur) in enumerate(frame_entries):
             if i == len(frame_entries) - 1:
                 frames = max(1, total_frames - frames_so_far)  # last scene runs to the end
             else:
                 frames = max(1, round(dur * FPS))
             scene_starts.append(frames_so_far / FPS)
             frames_so_far += frames
-            chains.append(
-                f"[{i}:v]scale={up_w}:{up_h}:flags=lanczos,"
-                f"zoompan=z='1+{ZOOM_AMOUNT}*on/{frames}':"
-                f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
-                f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1,format=yuv420p[v{i}]"
-            )
+            role = roles[i] if i < len(roles) else "build"
+            _ = role
+            if Path(path).suffix.lower() in {".mp4", ".mov", ".m4v", ".webm"}:
+                chains.append(
+                    f"[{i}:v]fps={FPS},scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,"
+                    f"crop={WIDTH}:{HEIGHT},trim=end_frame={frames},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v{i}]"
+                )
+            else:
+                chains.append(
+                    f"[{i}:v]scale={up_w}:{up_h}:flags=lanczos,"
+                    f"eq=contrast=1.08:saturation=1.18,"
+                    f"zoompan=z='1+{ZOOM_AMOUNT * 1.4}*on/{frames}':"
+                    f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                    f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1,format=yuv420p[v{i}]"
+                )
 
         concat_inputs = "".join(f"[v{i}]" for i in range(len(frame_entries)))
         video_graph = ";".join(chains) + f";{concat_inputs}concat=n={len(frame_entries)}:v=1:a=0[bgv]"
@@ -429,7 +478,6 @@ class EditorFFmpeg:
             captions_in = "[hosted]"
         video_graph += f";{captions_in}ass='{_ffmpeg_filter_path(ass_file)}'[v]"
 
-        roles = scene_roles or ["build"] * len(frame_entries)
         whoosh_times, hit_times = audio_design.sfx_times(scene_starts, roles)
         audio_graph = audio_design.build_audio_graph(
             voice_idx,
@@ -513,22 +561,32 @@ class EditorFFmpeg:
             scenes_dir = tmp_dir / "scenes"
 
             # 3. Composite, host, music, render
-            frame_entries = self.build_scene_frames(shot_cards, scene_images, tmp_dir, durations)
             playbook = load_playbook()
             pillar = playbook.get("pillars", {}).get(category, {})
-            host_track = host_module.build_host_track(
-                voice_audio, track.spans(playbook.get("host_speakers") or [pillar.get("default_speaker", "narrator")]),
-                target_duration, tmp_dir,
-            )
             bgm_path = audio_design.pick_bgm(category, production_id, playbook)
-            self.render_video(
-                frame_entries, voice_audio, ass_file, target_mp4, target_duration,
-                bgm_volume=float(pillar.get("bgm_volume", 0.10)),
-                bgm_path=bgm_path,
-                host_track=host_track,
-                sfx=audio_design.ensure_sfx(self.ffmpeg),
-                scene_roles=roles,
-            )
+            host_track = None
+            if env("RENDER_ENGINE", "ffmpeg").lower() == "remotion":
+                from agents.remotion_renderer import render_with_remotion
+                render_with_remotion(
+                    {**script_data, "shot_cards": shot_cards},
+                    scene_images,
+                    target_mp4,
+                    production_id=production_id,
+                )
+            else:
+                frame_entries = self.build_scene_frames(shot_cards, scene_images, tmp_dir, durations)
+                host_track = host_module.build_host_track(
+                    voice_audio, track.spans(playbook.get("host_speakers") or [pillar.get("default_speaker", "narrator")]),
+                    target_duration, tmp_dir,
+                )
+                self.render_video(
+                    frame_entries, voice_audio, ass_file, target_mp4, target_duration,
+                    bgm_volume=float(pillar.get("bgm_volume", 0.10)),
+                    bgm_path=bgm_path,
+                    host_track=host_track,
+                    sfx=audio_design.ensure_sfx(self.ffmpeg),
+                    scene_roles=roles,
+                )
             main_segment = track.segments[0]
             self.last_render_info = {
                 "voice_provider": track.provider,

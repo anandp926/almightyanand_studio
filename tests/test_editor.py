@@ -277,7 +277,7 @@ def test_assemble_times_scenes_to_voice_retries_with_new_seeds_and_cleans_up(stu
     # Delivery: the hook is spoken faster than the reveal; the voice track reaches the provider.
     first_pass = synthesized[:5]
     assert first_pass[0].pace > first_pass[1].pace > first_pass[3].pace
-    assert first_pass[3].pause_before == pytest.approx(0.35) and first_pass[0].pause_before == 0
+    assert first_pass[3].pause_before == pytest.approx(0.40) and first_pass[0].pause_before == 0
     assert first_pass[0].tts_text.startswith("यह")
 
     assert editor.last_render_info["voice_provider"] == "fake"

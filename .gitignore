@@ -54,3 +54,9 @@ logs/
 # Music and effects you add are part of the project, unlike rendered audio
 !assets/bgm/**
 !assets/sfx/**
+
+# Remotion & large local media assets
+remotion/node_modules/
+remotion/public/
+assets/broll/
+assets/character_packs/
