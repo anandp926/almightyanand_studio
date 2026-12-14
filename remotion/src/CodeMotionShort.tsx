@@ -2,6 +2,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
+  Img,
   Sequence,
   interpolate,
   spring,
@@ -29,6 +30,7 @@ export interface CodeSceneItem {
   badgeText: string;
   overlayText: string;
   visualType: VisualType;
+  bgMediaSrc?: string;
   svgMarkup?: string;
   metricLabel?: string;
   metricValue?: number;
@@ -520,6 +522,10 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
     ? Math.min(words.length - 1, Math.floor(((frame - activeChunk.startFrame) / chunkLen) * words.length))
     : -1;
 
+  const zoom = interpolate(frame, [0, scene.durationInFrames], [1.0, 1.1], {
+    extrapolateRight: "clamp",
+  });
+
   return (
     <AbsoluteFill
       style={{
@@ -527,6 +533,15 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
         overflow: "hidden",
       }}
     >
+      {scene.bgMediaSrc ? (
+        <AbsoluteFill style={{ transform: `scale(${zoom})` }}>
+          <Img
+            src={staticFile(scene.bgMediaSrc)}
+            style={{ width: "100%", height: "100%", objectFit: "cover", filter: "contrast(1.08) saturate(1.15)" }}
+          />
+          <div style={{ position: "absolute", inset: 0, backgroundColor: "rgba(5, 7, 14, 0.58)" }} />
+        </AbsoluteFill>
+      ) : null}
       <CyberGrid accent={accent} />
       {scene.visualType === "pulse_network" && <PulseNetworkGraphic accent={accent} label={scene.badgeText || "CORE"} />}
       {scene.visualType === "warning_shield" && <WarningShieldGraphic accent={accent} />}
