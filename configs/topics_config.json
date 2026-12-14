@@ -1,28 +1,43 @@
 {
   "pillar_keywords": {
-    "finance": ["rbi", "bank", "scam", "fraud", "cyber", "penalty", "mandate", "tax", "charge", "debit", "upi", "card", "otp", "loan", "credit", "rupee", "money"],
-    "technology": ["ai", "tool", "hack", "update", "google", "chatgpt", "gemini", "whatsapp", "android", "iphone", "instagram", "youtube", "app", "scam", "privacy", "free"],
-    "career": ["job", "salary", "layoff", "promotion", "remote", "productivity", "interview", "student"],
-    "mythic": ["hanuman", "mahabharat", "ramayan", "krishna", "shiva", "arjuna", "karna", "history", "temple", "mythology", "ram", "bhagavad"]
+    "mythic": [
+      "hanuman", "mahabharat", "ramayan", "krishna", "shiva", "arjuna", "karna",
+      "temple", "mandirs", "mystery", "ancient", "history", "ashwatthama", "kailash",
+      "dwarka", "jagannath", "ravana", "lanka", "brahmastra", "vedic", "itihas"
+    ],
+    "psychology": [
+      "psychology", "brain", "habit", "mind", "behavior", "manipulation", "human",
+      "sleep", "memory", "eye", "lie", "body language", "anxiety", "focus",
+      "dopamine", "subconscious", "personality", "respect", "confidence"
+    ],
+    "mystery": [
+      "mystery", "unsolved", "disappeared", "abandoned", "ghost", "cursed", "secret",
+      "space", "ocean", "bermuda", "science", "human body", "strange", "bizarre",
+      "discovery", "archaeology", "pyramid", "deep sea", "universe", "phenomenon"
+    ],
+    "finance": [
+      "upi", "scam", "fraud", "bank", "rbi", "otp", "cyber", "atm", "credit card",
+      "loan", "tax", "money", "wealth", "rupee", "investment", "sip", "freeze", "cybercrime"
+    ]
   },
   "b2b_blocklist": [
     "azure", "aws", "kubernetes", "enterprise", "data labeling", "series a",
     "series b", "seed round", "cloud infrastructure", "b2b", "saas funding",
-    "earnings call", "quarterly results", "ipo filing", "devops", "datacenter"
+    "earnings call", "quarterly results", "ipo filing", "devops", "datacenter",
+    "radnet", "cyber incident", "disrupted some services", "money market operations",
+    "press release", "tenders", "corporate", "b2c", "martech", "adtech", "fintech funding"
   ],
   "direct_feeds": [
-    {"url": "https://www.rbi.org.in/pressreleases_rss.xml", "source": "rbi_press_releases", "pillar": null},
-    {"url": "https://www.rbi.org.in/notifications_rss.xml", "source": "rbi_notifications", "pillar": null},
-    {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null},
-    {"url": "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms", "source": "economic_times_tech", "pillar": null},
-    {"url": "https://blog.google/rss/", "source": "google_blog", "pillar": null},
-    {"url": "https://techcrunch.com/feed/", "source": "techcrunch", "pillar": null},
-    {"url": "https://www.theverge.com/rss/index.xml", "source": "the_verge", "pillar": null}
+    {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null}
   ],
   "google_news_queries": [
-    {"query": "UPI+scam+OR+cyber+fraud+OR+RBI+new+rule+India", "pillar": "finance"},
-    {"query": "WhatsApp+new+feature+OR+Android+trick+OR+iPhone+India", "pillar": "technology"},
-    {"query": "free+AI+tool+students+OR+ChatGPT+Gemini+trick+India", "pillar": "technology"},
-    {"query": "Mahabharat+OR+Hanuman+OR+Indian+history+mystery+facts", "pillar": "mythic"}
+    {"query": "Mahabharat+OR+Hanuman+OR+Jagannath+temple+mystery+facts+India", "pillar": "mythic"},
+    {"query": "ancient+Indian+temple+unsolved+mystery+OR+Kailash+OR+Dwarka", "pillar": "mythic"},
+    {"query": "human+psychology+facts+OR+dark+psychology+behavior+tricks", "pillar": "psychology"},
+    {"query": "body+language+psychology+facts+OR+sleep+brain+science+facts", "pillar": "psychology"},
+    {"query": "unsolved+mystery+India+OR+abandoned+village+OR+bizarre+science+discovery", "pillar": "mystery"},
+    {"query": "human+body+amazing+facts+OR+deep+ocean+space+mystery+discovery", "pillar": "mystery"},
+    {"query": "UPI+scam+India+OR+new+cyber+fraud+bank+account+warning", "pillar": "finance"},
+    {"query": "RBI+new+rule+bank+account+OR+ATM+OTP+scam+India", "pillar": "finance"}
   ]
 }

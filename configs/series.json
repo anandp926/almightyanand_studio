@@ -1,61 +1,7 @@
 {
-  "_comment": "What the channel makes. `pillars` lists the only topic areas the scout may pick from. Each series belongs to one pillar and rotates through its `formats`, so consecutive Shorts do not share a structure.",
-  "pillars": ["finance", "technology", "mythic"],
+  "_comment": "Million-hit consumer viral pillars: Indian Mythology/History, Dark Psychology, Unsolved Mystery/Science, and Money/UPI Traps.",
+  "pillars": ["mythic", "psychology", "mystery", "finance"],
   "series": [
-    {
-      "id": "paisa_alert",
-      "name": "Paisa & Scam Alert",
-      "pillar": "finance",
-      "hashtag": "#PaisaAlert",
-      "cta": "Apne paise aur UPI ko safe rakhne ke liye follow karo.",
-      "formats": [
-        {
-          "id": "scam_breakdown",
-          "name": "Scam & rule breakdown",
-          "structure": "Straight and urgent: (a) the exact money/UPI/RBI risk or new rule, (b) how ordinary Indians fall into it or get affected, (c) one clear step from the source to stay safe, (d) a sharp question to the viewer.",
-          "requires_sidekick": false
-        },
-        {
-          "id": "myth_vs_sach_finance",
-          "name": "Finance myth vs sach",
-          "structure": "Open with a common money/banking belief people assume is safe, voiced by SIDEKICK. HOST corrects it using what the source actually says, including one real catch. End with HOST asking viewers if they knew this.",
-          "requires_sidekick": true
-        }
-      ]
-    },
-    {
-      "id": "ai_ki_duniya",
-      "name": "AI Ki Duniya",
-      "pillar": "technology",
-      "hashtag": "#AIKiDuniya",
-      "cta": "Roz ek nayi AI cheez, follow karo.",
-      "formats": [
-        {
-          "id": "jugaad_test",
-          "name": "Comic dialogue",
-          "structure": "A two-voice comic exchange. HOST is excited about the tool or update; SIDEKICK doubts it with a funny everyday objection. HOST answers each doubt with a fact from the source. Alternate speakers scene by scene. End on a punchline from SIDEKICK, then HOST's question to the viewer.",
-          "requires_sidekick": true
-        },
-        {
-          "id": "chai_explain",
-          "name": "Everyday analogy story",
-          "structure": "Explain the idea through ONE everyday Indian analogy told as a tiny story (a chai stall, a tiffin service, a wedding caterer, a local train). The made-up scenario is illustration only: every statement about the actual tool or update must come from the source. Close by linking the analogy back to the real thing in one line, then a question to the viewer.",
-          "requires_sidekick": false
-        },
-        {
-          "id": "myth_vs_sach",
-          "name": "Myth vs sach",
-          "structure": "Open with a common belief people have about this topic, voiced by SIDEKICK as if it were obviously true. HOST corrects it using what the source actually says, including one honest limitation if the source mentions one. End with HOST asking what other myth to bust next.",
-          "requires_sidekick": true
-        },
-        {
-          "id": "kya_badla",
-          "name": "What changed",
-          "structure": "Straight and quick: (a) what is new, (b) who it matters to, (c) one thing it still cannot do or one catch, only if the source says so, (d) HOST's light joke about it, (e) a question to the viewer.",
-          "requires_sidekick": false
-        }
-      ]
-    },
     {
       "id": "itihas_aura",
       "name": "Itihas & Aura",
@@ -65,8 +11,53 @@
       "formats": [
         {
           "id": "aura_story",
-          "name": "Mythic & historical deep-dive",
-          "structure": "Deep, cinematic solo storytelling: (a) an intense opening hook about the warrior, temple, or event, (b) the lesser-known twist or boon/curse from the source, (c) why it still gives goosebumps today, (d) a reflective question to the viewer.",
+          "name": "Mythic & temple mystery",
+          "structure": "Deep, cinematic solo storytelling: (a) an intense 0-2s hook about the warrior, temple, or ancient mystery, (b) the lesser-known twist or unsolved detail from the source, (c) why science or modern people are still shocked by it, (d) a seamless loop ending line that flows right back into the opening hook.",
+          "requires_sidekick": false
+        }
+      ]
+    },
+    {
+      "id": "dimag_ka_khel",
+      "name": "Dimag Ka Khel",
+      "pillar": "psychology",
+      "hashtag": "#DimagKaKhel",
+      "cta": "Roz ek naya psychology secret jaanne ke liye follow karo.",
+      "formats": [
+        {
+          "id": "mind_mirror",
+          "name": "Psychology mirror hook",
+          "structure": "High-retention solo narration: (a) call out a relatable human habit or psychological trap in 0-2s, (b) explain the real brain/behavior reason from the source in simple Hinglish, (c) reveal the hidden sign people miss, (d) end with a seamless loop line that connects straight back to the opening hook.",
+          "requires_sidekick": false
+        }
+      ]
+    },
+    {
+      "id": "rahasya_files",
+      "name": "Rahasya Files",
+      "pillar": "mystery",
+      "hashtag": "#RahasyaFiles",
+      "cta": "Agle rahasya ke liye follow karo.",
+      "formats": [
+        {
+          "id": "clue_drop",
+          "name": "Clue-by-clue mystery",
+          "structure": "Suspenseful solo narration: (a) start in media res with an impossible fact or disappearance in 0-2s, (b) drop 2-3 verified clues from the source every 2.5s, (c) reveal the chilling unsolved twist, (d) end on an open loop that flows back into the opening line.",
+          "requires_sidekick": false
+        }
+      ]
+    },
+    {
+      "id": "paisa_alert",
+      "name": "Paisa & Scam Alert",
+      "pillar": "finance",
+      "hashtag": "#PaisaAlert",
+      "cta": "Apne paise aur UPI ko safe rakhne ke liye follow karo.",
+      "formats": [
+        {
+          "id": "scam_breakdown",
+          "name": "Scam & money trap",
+          "structure": "Fast, urgent solo narration: (a) hook with the exact money/UPI/bank danger in 0-2s, (b) show how scammers or hidden rules trap ordinary Indians, (c) give one clear protection step from the source, (d) end with a seamless loop warning.",
           "requires_sidekick": false
         }
       ]

@@ -58,6 +58,40 @@
       ],
       "bgm_mood": "calm",
       "script_words_target": 80
+    },
+    "psychology": {
+      "default_speaker": "narrator_smooth",
+      "bgm_volume": 0.13,
+      "hook_cut_seconds": 2.0,
+      "hook_priors": [
+        {
+          "pattern": "Agar koi aapse baat karte waqt yeh ek harkat kare, to samajh jao...",
+          "weight": 1.2
+        },
+        {
+          "pattern": "99% log is psychological trap mein roz phans jaate hain...",
+          "weight": 1.1
+        }
+      ],
+      "bgm_mood": "curious",
+      "script_words_target": 78
+    },
+    "mystery": {
+      "default_speaker": "narrator_deep",
+      "bgm_volume": 0.14,
+      "hook_cut_seconds": 2.0,
+      "hook_priors": [
+        {
+          "pattern": "1825 mein yeh poora Indian gaon ek raat mein khaali ho gaya... par kaise?",
+          "weight": 1.2
+        },
+        {
+          "pattern": "Aaj bhi science is ek sawal ka jawab nahi dhoondh paaya...",
+          "weight": 1.1
+        }
+      ],
+      "bgm_mood": "urgent",
+      "script_words_target": 80
     }
   },
   "character_voices": {

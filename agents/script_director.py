@@ -654,7 +654,7 @@ HOOK STRUCTURES THAT HAVE WORKED FOR THIS PILLAR (adapt the rhythm only; never r
 - NEVER mention company spokespeople, CEO/executive names, or PR/interview sources.
 - Start short_01_script_hinglish with a punchy curiosity-gap question or hook (not a flat statement).
 - Sentences of 6-10 words with '...' pauses for natural TTS delivery.
-- End with a curiosity question for the comments.
+- End with a seamless loop line or open-loop curiosity twist that connects naturally back to the opening hook (avoid generic 'Comment mein batao').
 - Order scene_cues 1-to-1 with the narration. Never request text, logos, signs, or UI screens in visual_prompt.
 {voice_rule}
 - The characters explain and entertain. They never give financial, legal, medical or political advice.
@@ -665,7 +665,7 @@ Return valid JSON with:
 "short_01_title": vertical Short title ending with #Shorts,
 "short_01_hook_hinglish": 0-2s scroll-stopping hook,
 "short_01_script_hinglish": {lo}-{hi} word Hinglish narration in Roman script (starts with short_01_hook_hinglish),
-"short_01_suspense_ending": closing question in Hinglish,
+"short_01_suspense_ending": "seamless loop closing line or open-loop twist in Hinglish",
 {claims_spec}"scene_cues": [
   {{
     "overlay_text": "2-4 word title banner",
