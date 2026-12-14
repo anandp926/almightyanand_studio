@@ -41,7 +41,7 @@ from typing import List, Optional
 
 from agents.memory_store import MemoryStore
 from agents.playbook import load_playbook
-from agents.settings import STUDIO_ROOT, env
+from agents.settings import STUDIO_ROOT, env, env_bool
 from agents.studio_config import load_prompt_rules, load_studio_config, record_prompt_failure
 from agents.voice import ROLES, has_devanagari, infer_role, normalize_digits
 
@@ -706,7 +706,7 @@ Return valid JSON with:
         allowed_speakers = list(pb.get("character_voices", {}).keys()) or ["narrator"]
         series = topic_data.get("series") or series_for_category(category)
         episode_format = topic_data.get("format") or pick_format(series, self.memory.get_published_count())
-        characters = load_characters()
+        characters = load_characters() if env_bool("HOST_ENABLED", True) else None
         if characters:
             host_speaker = characters["host"].get("speaker") or default_speaker
             if host_speaker not in allowed_speakers:

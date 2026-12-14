@@ -481,13 +481,36 @@ const SvgHanumanGraphic: React.FC<{ accent: string }> = ({ accent }) => {
 };
 
 
-const CustomSvgGraphic: React.FC<{ svgMarkup?: string; accent: string }> = ({ svgMarkup, accent }) => {
+const CustomSvgGraphic: React.FC<{ svgMarkup?: string; accent: string; hasBg?: boolean }> = ({ svgMarkup, accent, hasBg }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const pop = spring({ frame, fps, config: { damping: 13, stiffness: 130 } });
-  const floatY = Math.sin(frame * 0.08) * 12;
+  const floatY = Math.sin(frame * 0.08) * 10;
 
   if (!svgMarkup) return null;
+  if (hasBg) {
+    return (
+      <div
+        style={{
+          position: "absolute",
+          top: 390,
+          right: 64,
+          width: 320,
+          height: 290,
+          padding: 24,
+          borderRadius: 28,
+          backgroundColor: "rgba(10, 14, 26, 0.72)",
+          border: `2px solid ${accent}88`,
+          boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          transform: `translateY(${floatY}px) scale(${pop})`,
+        }}
+        dangerouslySetInnerHTML={{ __html: svgMarkup }}
+      />
+    );
+  }
   return (
     <div
       style={{
@@ -552,7 +575,7 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
       {scene.visualType === "svg_rath" && <SvgRathGraphic accent={accent} />}
       {scene.visualType === "svg_krishna_arjun" && <SvgKrishnaArjunGraphic accent={accent} />}
       {scene.visualType === "svg_hanuman" && <SvgHanumanGraphic accent={accent} />}
-      {scene.visualType === "custom_svg" && <CustomSvgGraphic svgMarkup={scene.svgMarkup} accent={accent} />}
+      {scene.visualType === "custom_svg" && <CustomSvgGraphic svgMarkup={scene.svgMarkup} accent={accent} hasBg={Boolean(scene.bgMediaSrc)} />}
 
       {/* Top safe-zone header */}
       <div
