@@ -78,8 +78,9 @@ GOOGLE_NEWS_QUERIES: List[Tuple[str, str]] = [
 TOPICS_CONFIG_PATH = Path(__file__).resolve().parent.parent / "configs" / "topics_config.json"
 
 
-def load_topics_config(path: Path = TOPICS_CONFIG_PATH) -> Tuple[dict, List[Tuple[str, str, Optional[str]]], List[Tuple[str, str]]]:
-    """Load pillar keywords, RSS feeds, and search queries from JSON (with safe defaults)."""
+def load_topics_config(path: Path = TOPICS_CONFIG_PATH) -> Tuple[dict, List[Tuple[str, str, Optional[str]]], List[Tuple[str, str]], List[str]]:
+    """Load pillar keywords, RSS feeds, search queries, and B2B blocklist from JSON."""
+    default_block: List[str] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         kw = data.get("pillar_keywords") or PILLAR_KEYWORDS
@@ -93,12 +94,13 @@ def load_topics_config(path: Path = TOPICS_CONFIG_PATH) -> Tuple[dict, List[Tupl
             for q in (data.get("google_news_queries") or [])
             if q.get("query")
         ] or GOOGLE_NEWS_QUERIES
-        return kw, feeds, queries
+        block = [str(w).lower() for w in (data.get("b2b_blocklist") or []) if w]
+        return kw, feeds, queries, block
     except Exception:
-        return PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES
+        return PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES, default_block
 
 
-PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES = load_topics_config()
+PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES, B2B_BLOCKLIST = load_topics_config()
 
 
 # Filter out corporate PR fluff, executive interviews, and sponsored articles
@@ -241,7 +243,9 @@ class TrendScout:
     @staticmethod
     def _is_pr_or_interview(title: str) -> bool:
         t = title.lower()
-        return any(re.search(pat, t) for pat in PR_INTERVIEW_PATTERNS)
+        if any(re.search(pat, t) for pat in PR_INTERVIEW_PATTERNS):
+            return True
+        return any(re.search(r"\b" + re.escape(b) + r"\b", t) for b in B2B_BLOCKLIST)
 
     @staticmethod
     def match_pillar(text: str) -> Tuple[Optional[str], int]:

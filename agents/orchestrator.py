@@ -177,6 +177,10 @@ def execute_production_cycle(
     active_style = _get_active_style(memory)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
+    if prefer_category is None and not manual_topic:
+        pillars = [s["pillar"] for s in load_series()] or ["finance", "technology", "mythic"]
+        prefer_category = pillars[MemoryStore().get_published_count() % len(pillars)]
+
     log.info("=" * 70)
     log.info(f"👑 PRODUCTION CYCLE | Style: {active_style} | Preferred pillar: {prefer_category or 'any'}")
     log.info("=" * 70)

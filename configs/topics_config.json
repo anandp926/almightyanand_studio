@@ -1,10 +1,15 @@
 {
   "pillar_keywords": {
-    "finance": ["rbi", "bank", "scam", "fraud", "cyber", "penalty", "mandate", "tax", "charge", "debit", "upi", "card"],
-    "technology": ["ai", "tool", "hack", "update", "google", "microsoft", "deepseek", "chatgpt", "gemini", "cyberattack", "security", "zero-day", "agent"],
-    "career": ["job", "salary", "layoff", "promotion", "corporate", "remote", "productivity", "interview"],
-    "mythic": ["hanuman", "mahabharat", "ramayan", "krishna", "shiva", "arjuna", "karna", "history", "temple", "mythology"]
+    "finance": ["rbi", "bank", "scam", "fraud", "cyber", "penalty", "mandate", "tax", "charge", "debit", "upi", "card", "otp", "loan", "credit", "rupee", "money"],
+    "technology": ["ai", "tool", "hack", "update", "google", "chatgpt", "gemini", "whatsapp", "android", "iphone", "instagram", "youtube", "app", "scam", "privacy", "free"],
+    "career": ["job", "salary", "layoff", "promotion", "remote", "productivity", "interview", "student"],
+    "mythic": ["hanuman", "mahabharat", "ramayan", "krishna", "shiva", "arjuna", "karna", "history", "temple", "mythology", "ram", "bhagavad"]
   },
+  "b2b_blocklist": [
+    "azure", "aws", "kubernetes", "enterprise", "data labeling", "series a",
+    "series b", "seed round", "cloud infrastructure", "b2b", "saas funding",
+    "earnings call", "quarterly results", "ipo filing", "devops", "datacenter"
+  ],
   "direct_feeds": [
     {"url": "https://www.rbi.org.in/pressreleases_rss.xml", "source": "rbi_press_releases", "pillar": null},
     {"url": "https://www.rbi.org.in/notifications_rss.xml", "source": "rbi_notifications", "pillar": null},
@@ -15,8 +20,9 @@
     {"url": "https://www.theverge.com/rss/index.xml", "source": "the_verge", "pillar": null}
   ],
   "google_news_queries": [
-    {"query": "OpenAI+OR+Google+Gemini+OR+DeepSeek+OR+AI+agent+launch", "pillar": "technology"},
-    {"query": "RBI+OR+UPI+OR+cyber+scam+alert+India", "pillar": "finance"},
-    {"query": "new+free+AI+tool+OR+developer+breakthrough", "pillar": "technology"}
+    {"query": "UPI+scam+OR+cyber+fraud+OR+RBI+new+rule+India", "pillar": "finance"},
+    {"query": "WhatsApp+new+feature+OR+Android+trick+OR+iPhone+India", "pillar": "technology"},
+    {"query": "free+AI+tool+students+OR+ChatGPT+Gemini+trick+India", "pillar": "technology"},
+    {"query": "Mahabharat+OR+Hanuman+OR+Indian+history+mystery+facts", "pillar": "mythic"}
   ]
 }
