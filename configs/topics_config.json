@@ -28,6 +28,12 @@
     "press release", "tenders", "corporate", "b2c", "martech", "adtech", "fintech funding"
   ],
   "direct_feeds": [
+    {"url": "https://www.livescience.com/feeds/all", "source": "livescience", "pillar": "mystery"},
+    {"url": "https://www.atlasobscura.com/feeds/latest", "source": "atlasobscura", "pillar": "mystery"},
+    {"url": "https://www.sciencedaily.com/rss/mind_brain.xml", "source": "sciencedaily_mind", "pillar": "psychology"},
+    {"url": "https://www.livemint.com/rss/money", "source": "livemint_money", "pillar": "finance"},
+    {"url": "https://timesofindia.indiatimes.com/rssfeeds/65857041.cms", "source": "toi_mythic", "pillar": "mythic"},
+    {"url": "https://indianexpress.com/section/explained/feed/", "source": "ie_explained", "pillar": null},
     {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null}
   ],
   "google_news_queries": [
