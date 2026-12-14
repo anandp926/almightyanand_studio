@@ -331,14 +331,37 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
     return problems
 
 
-_ROMAN_HINDI_STOPWORDS = frozenset({
-    "kya", "aap", "aapke", "aapka", "aapki", "hai", "hain", "ho", "hota", "hoti", "hote",
-    "kiye", "kiya", "ki", "ka", "ke", "ko", "se", "mein", "par", "aur", "bhi", "nahi",
-    "kar", "rahe", "raha", "rahi", "seekha", "batao", "badhega", "badhegi", "dekho",
-    "suno", "bhai", "dosto", "abhi", "phir", "kaise", "kyun", "kab", "kahan", "yeh",
-    "woh", "jab", "tab", "agar", "toh", "bas", "ek", "ruko", "jaari", "naya", "nayi",
-    "naye", "paisa", "paise", "kat", "sakte", "sakta", "wala", "wale", "wali",
-})
+_ROMAN_TO_DEVANAGARI = {
+    "kya": "क्या", "aap": "आप", "aapke": "आपके", "aapka": "आपका", "aapki": "आपकी",
+    "hai": "है", "hain": "हैं", "ho": "हो", "hota": "होता", "hoti": "होती", "hote": "होते",
+    "kiye": "किए", "kiya": "किया", "ki": "की", "ka": "का", "ke": "के", "ko": "को",
+    "se": "से", "mein": "में", "par": "पर", "aur": "और", "bhi": "भी", "nahi": "नहीं",
+    "kar": "कर", "rahe": "रहे", "raha": "रहा", "rahi": "रही", "seekha": "सीखा",
+    "batao": "बताओ", "badhega": "बढ़ेगा", "badhegi": "बढ़ेगी", "dekho": "देखो",
+    "suno": "सुनो", "bhai": "भाई", "dosto": "दोस्तों", "abhi": "अभी", "phir": "फिर",
+    "kaise": "कैसे", "kyun": "क्यों", "kab": "कब", "kahan": "कहाँ", "yeh": "यह",
+    "woh": "वो", "jab": "जब", "tab": "तब", "agar": "अगर", "toh": "तो", "bas": "बस",
+    "ek": "एक", "ruko": "रुको", "jaari": "जारी", "naya": "नया", "nayi": "नई",
+    "naye": "नए", "paisa": "पैसा", "paise": "पैसे", "kat": "कट", "sakte": "सकते",
+    "sakta": "सकता", "wala": "वाला", "wale": "वाले", "wali": "वाली",
+    "iska": "इसका", "iske": "इसके", "iski": "इसकी", "har": "हर", "sirf": "सिर्फ",
+    "sab": "सब", "sabse": "सबसे", "apna": "अपना", "apne": "अपने", "apni": "अपनी",
+    "koi": "कोई", "kuch": "कुछ", "lekin": "लेकिन", "kyunki": "क्योंकि",
+    "pehle": "पहले", "baad": "बाद", "ab": "अब", "bahut": "बहुत", "bohot": "बहुत",
+    "jaise": "जैसे", "hamesha": "हमेशा",
+}
+_ROMAN_HINDI_STOPWORDS = frozenset(_ROMAN_TO_DEVANAGARI.keys())
+_ROMAN_HINDI_RE = re.compile(
+    r"\b(" + "|".join(sorted(_ROMAN_TO_DEVANAGARI.keys(), key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_tts_devanagari(tts_text: str) -> str:
+    """Convert stray Romanized Hindi words inside tts_text to Devanagari."""
+    if not tts_text or not has_devanagari(tts_text):
+        return tts_text
+    return _ROMAN_HINDI_RE.sub(lambda m: _ROMAN_TO_DEVANAGARI[m.group(1).lower()], tts_text)
 
 
 def validate_tts_text(tts_text: str, caption: str) -> bool:
@@ -733,7 +756,7 @@ Return valid JSON with:
                 role = infer_role(i - 1, len(cues))
             # The caption is the fact-checked line. The voice track is used only
             # if it says nothing the caption does not.
-            tts_text = str(cue.get("tts_text") or "").strip()
+            tts_text = normalize_tts_devanagari(str(cue.get("tts_text") or "").strip())
             if validate_tts_text(tts_text, narration_cue):
                 tts_kept += 1
             else:
