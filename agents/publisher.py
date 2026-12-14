@@ -106,12 +106,19 @@ class Publisher:
             scheduled_for = publish_at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
             status = {"privacyStatus": "private", "publishAt": scheduled_for, "selfDeclaredMadeForKids": False}
 
+        extracted_tags = [
+            t for t in dict.fromkeys(
+                [m.group(1) for m in __import__("re").finditer(r"#([A-Za-z0-9_]{2,30})", description)]
+            )
+        ]
+        video_tags = tags or (extracted_tags[:15] if extracted_tags else ["Shorts", "AlmightyAnand", "Hinglish"])
+
         youtube = self._get_youtube_service()
         body = {
             "snippet": {
                 "title": safe_title,
                 "description": description,
-                "tags": tags or ["Shorts", "AlmightyAnand", "Hinglish"],
+                "tags": video_tags,
                 "categoryId": "28",  # Science & Technology
                 "defaultLanguage": "hi",
             },

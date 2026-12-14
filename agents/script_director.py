@@ -73,10 +73,12 @@ AFFILIATE_DISCLOSURE = "Affiliate links: I may earn a commission at no extra cos
 PROFILE_LINK_CTA = "🔗 Tools & links: channel profile par milenge (affiliate links ho sakte hain)."
 
 CATEGORY_HASHTAGS = {
-    "technology": "#Shorts #AI #TechIndia #Hinglish #AlmightyAnand",
-    "finance": "#Shorts #Finance #India #Hinglish #AlmightyAnand",
-    "career": "#Shorts #Career #India #Hinglish #AlmightyAnand",
-    "mythic": "#Shorts #Mythology #Hinglish #AlmightyAnand",
+    "mythic": "#Shorts #YouTubeShorts #ViralShorts #IndianHistory #Mythology #SanatanDharma #Mystery #FactsInHindi #Hinglish #AlmightyAnand",
+    "psychology": "#Shorts #YouTubeShorts #ViralShorts #PsychologyFacts #HumanPsychology #Mindset #FactsInHindi #Hinglish #India #AlmightyAnand",
+    "mystery": "#Shorts #YouTubeShorts #ViralShorts #UnsolvedMystery #Rahasya #AmazingFacts #ScienceFacts #FactsInHindi #Hinglish #AlmightyAnand",
+    "finance": "#Shorts #YouTubeShorts #ViralShorts #PersonalFinance #UPIScam #CyberSafety #MoneyTips #India #Hinglish #AlmightyAnand",
+    "technology": "#Shorts #YouTubeShorts #ViralShorts #TechIndia #AI #TechHacks #SmartphoneTips #FactsInHindi #Hinglish #AlmightyAnand",
+    "career": "#Shorts #YouTubeShorts #ViralShorts #CareerTips #Productivity #StudentsIndia #Hinglish #India #AlmightyAnand",
 }
 
 BANNED_OPENINGS = ["namaste", "welcome back", "hello guys", "hey guys", "hello friends"]
