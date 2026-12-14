@@ -589,7 +589,8 @@ class ScriptDirector:
         if cast_block:
             cast_block += "\n"
         has_sidekick = bool(characters and isinstance(characters.get("sidekick"), dict))
-        needs_sidekick = bool(episode_format and episode_format.get("requires_sidekick")) and has_sidekick
+        allows_multi_voice = bool(episode_format and episode_format.get("requires_sidekick"))
+        needs_sidekick = allows_multi_voice and has_sidekick
         if characters:
             speaker_field = '"host" or "sidekick"' if has_sidekick else '"host"'
             if needs_sidekick:
@@ -600,13 +601,17 @@ class ScriptDirector:
             else:
                 voice_rule = "- This format is told by the host alone: every scene's speaker is \"host\"."
             cast_header = ""
-        else:
+        elif allows_multi_voice:
             speaker_field = f"Speaker ID from {allowed_speakers}"
             voice_rule = (
-                f"- Use at least 2 distinct speakers across the scene_cues: '{default_speaker}' for the hook and main "
-                "narration,\n  and a contrasting voice on 2 of the middle scenes."
+                f"- This format is a two-character dialogue: use '{default_speaker}' for the main narrator "
+                "and one contrasting speaker on the dialogue scenes."
             )
             cast_header = f"ALLOWED CHARACTER SPEAKERS: {allowed_speakers}\nDEFAULT SPEAKER: {default_speaker}\n\n"
+        else:
+            speaker_field = f'"{default_speaker}"'
+            voice_rule = f'- Solo narration: every scene\'s speaker MUST be "{default_speaker}". Do not switch voices.'
+            cast_header = f"DEFAULT SPEAKER: {default_speaker}\n\n"
         lo, hi = max(40, words_target - 8), words_target + 5
         if source_context:
             source_block = (
@@ -782,6 +787,9 @@ Return valid JSON with:
                 # The LLM answers "host" / "sidekick"; map them to voice ids.
                 wants_sidekick = speaker.lower() == "sidekick" or (sidekick_speaker and speaker == sidekick_speaker)
                 speaker = sidekick_speaker if (wants_sidekick and sidekick_speaker and needs_sidekick) else host_speaker
+            elif not (episode_format and episode_format.get("requires_sidekick")):
+                # Solo narrator format: never switch voices mid-video.
+                speaker = default_speaker
             elif speaker not in allowed_speakers:
                 speaker = default_speaker
             narration_cue = str(cue.get("narration_cue") or "").strip()
@@ -822,13 +830,14 @@ Return valid JSON with:
         log.info(f"🗣 Voice track: {tts_kept}/{len(shot_cards)} scenes have a validated Devanagari line")
 
         unique_speakers = {c["speaker"] for c in shot_cards}
+        allows_multi_voice = bool(episode_format and episode_format.get("requires_sidekick"))
         if characters:
             # A dialogue format must actually be a dialogue: give the sidekick two middle scenes.
             if needs_sidekick and len(unique_speakers) == 1 and len(shot_cards) >= 5:
                 shot_cards[1]["speaker"] = sidekick_speaker
                 shot_cards[3]["speaker"] = sidekick_speaker
-        elif len(unique_speakers) == 1 and len(shot_cards) >= 5:
-            # No character config: keep the old behaviour of one mid-video voice switch.
+        elif allows_multi_voice and len(unique_speakers) == 1 and len(shot_cards) >= 5:
+            # Multi-character dialogue format without character config: alternate on 2 middle scenes.
             alt_q = (
                 "skeptic_friend"
                 if "skeptic_friend" in allowed_speakers

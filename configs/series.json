@@ -1,7 +1,28 @@
 {
   "_comment": "What the channel makes. `pillars` lists the only topic areas the scout may pick from. Each series belongs to one pillar and rotates through its `formats`, so consecutive Shorts do not share a structure.",
-  "pillars": ["technology"],
+  "pillars": ["finance", "technology", "mythic"],
   "series": [
+    {
+      "id": "paisa_alert",
+      "name": "Paisa & Scam Alert",
+      "pillar": "finance",
+      "hashtag": "#PaisaAlert",
+      "cta": "Apne paise aur UPI ko safe rakhne ke liye follow karo.",
+      "formats": [
+        {
+          "id": "scam_breakdown",
+          "name": "Scam & rule breakdown",
+          "structure": "Straight and urgent: (a) the exact money/UPI/RBI risk or new rule, (b) how ordinary Indians fall into it or get affected, (c) one clear step from the source to stay safe, (d) a sharp question to the viewer.",
+          "requires_sidekick": false
+        },
+        {
+          "id": "myth_vs_sach_finance",
+          "name": "Finance myth vs sach",
+          "structure": "Open with a common money/banking belief people assume is safe, voiced by SIDEKICK. HOST corrects it using what the source actually says, including one real catch. End with HOST asking viewers if they knew this.",
+          "requires_sidekick": true
+        }
+      ]
+    },
     {
       "id": "ai_ki_duniya",
       "name": "AI Ki Duniya",
@@ -31,6 +52,21 @@
           "id": "kya_badla",
           "name": "What changed",
           "structure": "Straight and quick: (a) what is new, (b) who it matters to, (c) one thing it still cannot do or one catch, only if the source says so, (d) HOST's light joke about it, (e) a question to the viewer.",
+          "requires_sidekick": false
+        }
+      ]
+    },
+    {
+      "id": "itihas_aura",
+      "name": "Itihas & Aura",
+      "pillar": "mythic",
+      "hashtag": "#ItihasAura",
+      "cta": "Aisi hi ansuni kahaniyon ke liye follow karo.",
+      "formats": [
+        {
+          "id": "aura_story",
+          "name": "Mythic & historical deep-dive",
+          "structure": "Deep, cinematic solo storytelling: (a) an intense opening hook about the warrior, temple, or event, (b) the lesser-known twist or boon/curse from the source, (c) why it still gives goosebumps today, (d) a reflective question to the viewer.",
           "requires_sidekick": false
         }
       ]

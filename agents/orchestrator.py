@@ -178,8 +178,11 @@ def execute_production_cycle(
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     if prefer_category is None and not override_topic:
-        pillars = [s["pillar"] for s in load_series()] or ["finance", "technology", "mythic"]
-        prefer_category = pillars[memory.get_published_count() % len(pillars)]
+        pillars = list(dict.fromkeys(s["pillar"] for s in load_series() if s.get("pillar"))) or [
+            "finance", "technology", "mythic"
+        ]
+        rotation_idx = memory.get_published_count() + len(_load_queue())
+        prefer_category = pillars[rotation_idx % len(pillars)]
 
     log.info("=" * 70)
     log.info(f"👑 PRODUCTION CYCLE | Style: {active_style} | Preferred pillar: {prefer_category or 'any'}")
