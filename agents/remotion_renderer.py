@@ -144,10 +144,7 @@ def render_with_remotion(
         tech_svg = {"pulse_network", "warning_shield", "stat_counter", "flow_diagram", "custom_svg"}
         mythic_svg = {"mythic_aura", "divine_clash", "svg_rath", "svg_hanuman", "svg_krishna_arjun", "custom_svg"}
         valid_svg_types = mythic_svg if category == "mythic" else tech_svg
-        use_code_motion = (
-            env("RENDER_STYLE", "").lower() == "code_motion"
-            or any((c.get("visualType") or c.get("visual_type")) in valid_svg_types or c.get("svg_markup") for c in cards)
-        )
+        use_code_motion = env("RENDER_STYLE", "").lower() == "code_motion"
         composition_id = "CodeMotionShort" if use_code_motion else "ViralShort"
         default_svg = {
             "hook": "warning_shield" if category == "finance" else "mythic_aura" if category == "mythic" else "pulse_network",
