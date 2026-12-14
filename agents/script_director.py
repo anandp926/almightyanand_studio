@@ -487,8 +487,8 @@ class ScriptDirector:
 
         # 2. Gemini direct (uses GEMINI_API_KEY or GOOGLE_API_KEY)
         if self.gemini_key:
-            gemini_model = env("GEMINI_SCRIPT_MODEL", "gemini-flash-latest")
-            for model_name in dict.fromkeys([gemini_model, "gemini-flash-lite-latest"]):
+            gemini_model = env("GEMINI_SCRIPT_MODEL", "gemini-4-hydrogen")
+            for model_name in dict.fromkeys([gemini_model, "gemini-4-carbon", "gemini-flash-latest"]):
                 gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={self.gemini_key}"
                 gemini_payload = {
                     "systemInstruction": {"parts": [{"text": self._system_prompt()}]},
