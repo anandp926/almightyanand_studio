@@ -417,6 +417,51 @@ class TrendScout:
                 candidates.append(cand)
         return candidates
 
+    def fetch_wikipedia_topics(self, max_fetch: int = 3) -> List[TopicCandidate]:
+        """Fetch evergreen Mythology/History topics from Wikipedia REST summary API."""
+        try:
+            data = json.loads(TOPICS_CONFIG_PATH.read_text(encoding="utf-8"))
+            wiki_items = data.get("wikipedia_topics") or []
+        except Exception:
+            return []
+        candidates: List[TopicCandidate] = []
+        for entry in wiki_items:
+            if len(candidates) >= max_fetch:
+                break
+            slug = str(entry.get("slug") or "").strip()
+            pillar = str(entry.get("pillar") or "mythic").strip()
+            if not slug or (self.pillars is not None and pillar not in self.pillars):
+                continue
+            readable_title = slug.replace("_", " ")
+            seen, _ = self.memory.is_topic_seen(readable_title)
+            if seen:
+                continue
+            url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{slug}"
+            try:
+                summary_data = json.loads(self._http_get(url).decode("utf-8"))
+            except Exception as e:
+                log.warning(f"Wikipedia summary fetch error for '{slug}': {e}")
+                continue
+            page_title = str(summary_data.get("title") or readable_title).strip()
+            extract = str(summary_data.get("extract") or "").strip()
+            page_url = (
+                summary_data.get("content_urls", {}).get("desktop", {}).get("page")
+                or f"https://en.wikipedia.org/wiki/{slug}"
+            )
+            cand = self._candidate_from_item(
+                title=page_title,
+                link=page_url,
+                summary=extract,
+                published="",
+                source="wikipedia",
+                default_category=pillar,
+                direct_link=True,
+                virality=8.2,
+            )
+            if cand:
+                candidates.append(cand)
+        return candidates
+
     # ── Selection ─────────────────────────────────────────────────────
 
     def discover_live_candidates(self, limit: Optional[int] = None) -> List[TopicCandidate]:
@@ -428,6 +473,7 @@ class TrendScout:
         log.info("🔍 Scouting live trends across publisher feeds, Google News India & Google Trends India...")
         pool: List[TopicCandidate] = []
         pool.extend(self.fetch_direct_feeds())
+        pool.extend(self.fetch_wikipedia_topics())
         pool.extend(self.fetch_google_trends_india())
         pool.extend(self.fetch_google_news_india())
 

@@ -32,9 +32,20 @@
     {"url": "https://www.atlasobscura.com/feeds/latest", "source": "atlasobscura", "pillar": "mystery"},
     {"url": "https://www.sciencedaily.com/rss/mind_brain.xml", "source": "sciencedaily_mind", "pillar": "psychology"},
     {"url": "https://www.livemint.com/rss/money", "source": "livemint_money", "pillar": "finance"},
-    {"url": "https://timesofindia.indiatimes.com/rssfeeds/65857041.cms", "source": "toi_mythic", "pillar": "mythic"},
     {"url": "https://indianexpress.com/section/explained/feed/", "source": "ie_explained", "pillar": null},
     {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null}
+  ],
+  "wikipedia_topics": [
+    {"slug": "Kailasa_Temple,_Ellora", "pillar": "mythic"},
+    {"slug": "Jagannath_Temple,_Puri", "pillar": "mythic"},
+    {"slug": "Padmanabhaswamy_Temple", "pillar": "mythic"},
+    {"slug": "Karna", "pillar": "mythic"},
+    {"slug": "Ashwatthama", "pillar": "mythic"},
+    {"slug": "Hanuman", "pillar": "mythic"},
+    {"slug": "Konark_Sun_Temple", "pillar": "mythic"},
+    {"slug": "Rani_ki_Vav", "pillar": "mythic"},
+    {"slug": "Nalanda_mahavihara", "pillar": "mythic"},
+    {"slug": "Kurukshetra_War", "pillar": "mythic"}
   ],
   "google_news_queries": [
     {"query": "Mahabharat+OR+Hanuman+OR+Jagannath+temple+mystery+facts+India", "pillar": "mythic"},
