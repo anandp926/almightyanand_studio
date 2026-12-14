@@ -1,10 +1,6 @@
 {
   "learned_rules": [
-    "Always write every Hindi word inside tts_text in Devanagari script; never leave Hindi verbs or pronouns like hai, ki, kiye, hota, batao in Roman letters.",
-    "Double-check tts_text: translate 100% of Hindi words to Devanagari, keeping only English nouns/brands in Latin."
+    "Write tts_text in 100% Devanagari script, transliterating English words, names, and acronyms phonetically into Devanagari (e.g. control -> कंट्रोल, G20 -> जी ट्वेंटी, AI -> एआई) so the Hindi voice reads smoothly without accent switching."
   ],
-  "failure_counts": {
-    "roman_hindi_tts": 56,
-    "grounding_other": 7
-  }
+  "failure_counts": {}
 }
