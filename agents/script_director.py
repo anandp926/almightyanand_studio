@@ -487,31 +487,31 @@ class ScriptDirector:
 
         # 2. Gemini direct (uses GEMINI_API_KEY or GOOGLE_API_KEY)
         if self.gemini_key:
-            gemini_model = env("GEMINI_SCRIPT_MODEL", "gemini-flash-lite-latest")
-            gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent?key={self.gemini_key}"
-            gemini_payload = {
-                "systemInstruction": {"parts": [{"text": self._system_prompt()}]},
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4},
-            }
-            for attempt in range(1, 3):
+            gemini_model = env("GEMINI_SCRIPT_MODEL", "gemini-flash-latest")
+            for model_name in dict.fromkeys([gemini_model, "gemini-flash-lite-latest"]):
+                gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={self.gemini_key}"
+                gemini_payload = {
+                    "systemInstruction": {"parts": [{"text": self._system_prompt()}]},
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.45},
+                }
                 try:
                     req = urllib.request.Request(
                         gemini_url,
                         data=json.dumps(gemini_payload).encode("utf-8"),
                         headers={"Content-Type": "application/json"},
                     )
-                    with urllib.request.urlopen(req, timeout=45) as resp:
+                    with urllib.request.urlopen(req, timeout=75) as resp:
                         gdata = json.loads(resp.read().decode("utf-8"))
                     content = gdata["candidates"][0]["content"]["parts"][0]["text"].strip()
                     if content.startswith("```"):
                         content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
                     result = json.loads(content)
-                    log.info(f"✅ LLM response received via Gemini ({gemini_model})")
+                    log.info(f"✅ LLM response received via Gemini ({model_name})")
                     return result
                 except Exception as e:
-                    log.warning(f"Gemini API call attempt {attempt} failed: {e}")
-                    time.sleep(1.5)
+                    log.warning(f"Gemini ({model_name}) call failed: {e}")
+                    time.sleep(1.0)
 
         # 3. Groq direct
         if not self.groq_key:
