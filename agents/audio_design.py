@@ -68,29 +68,30 @@ def _audio_files(folder: Path) -> List[Path]:
 
 
 def generate_dynamic_bgm(category: str, key: str, duration_s: float = 32.0, playbook: Optional[dict] = None) -> Optional[Path]:
-    """Synthesize a unique procedural BGM bed (chord + pulse) for this specific video."""
+    """Synthesize a warm, reverberant musical pad bed per video (no harsh sine beeps)."""
     pb = playbook or load_playbook()
     mood = pb.get("pillars", {}).get(category, {}).get("bgm_mood", "curious")
     chords = [
-        (55.0, 110.0, 130.81),     # A minor
-        (65.41, 130.81, 164.81),   # C major
-        (73.42, 146.83, 174.61),   # D minor
-        (98.0, 146.83, 196.0),     # G sus
+        (110.0, 164.81, 220.0, 261.63),   # Am7 warm
+        (130.81, 196.0, 246.94, 329.63),  # Cmaj7
+        (146.83, 220.0, 261.63, 349.23),  # Dm7
+        (98.0, 146.83, 196.0, 246.94),    # G6
     ]
     idx = int(hashlib.md5(key.encode("utf-8")).hexdigest(), 16)
-    f1, f2, f3 = chords[idx % len(chords)]
-    pulse_hz = 4.0 if mood == "urgent" else (2.2 if mood == "curious" else 0.6)
+    f1, f2, f3, f4 = chords[idx % len(chords)]
+    pulse_hz = 1.8 if mood == "urgent" else (1.2 if mood == "curious" else 0.5)
     out_dir = STUDIO_ROOT / "data" / "bgm_generated"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{mood}_{idx % 10000}.mp3"
+    out_path = out_dir / f"{mood}_pad_{idx % 10000}.mp3"
     if out_path.exists():
         return out_path
     try:
         ffmpeg = ffmpeg_bin()
         fc = (
-            f"[0:a]volume=0.35,tremolo=f={pulse_hz}:d=0.55[a0];"
-            f"[1:a]volume=0.20[a1];[2:a]volume=0.14[a2];"
-            f"[a0][a1][a2]amix=inputs=3,lowpass=f=520,afade=t=in:d=0.4,afade=t=out:st={max(1.0, duration_s - 0.5):.1f}:d=0.5"
+            f"[0:a]volume=0.22,tremolo=f={pulse_hz}:d=0.25[a0];"
+            f"[1:a]volume=0.16[a1];[2:a]volume=0.12[a2];[3:a]volume=0.09[a3];"
+            f"[a0][a1][a2][a3]amix=inputs=4,lowpass=f=360,aecho=0.8:0.88:60:0.4,"
+            f"afade=t=in:d=0.8,afade=t=out:st={max(1.0, duration_s - 0.8):.1f}:d=0.8"
         )
         subprocess.run(
             [
@@ -98,6 +99,7 @@ def generate_dynamic_bgm(category: str, key: str, duration_s: float = 32.0, play
                 "-f", "lavfi", "-i", f"sine=f={f1}:d={duration_s:.1f}",
                 "-f", "lavfi", "-i", f"sine=f={f2}:d={duration_s:.1f}",
                 "-f", "lavfi", "-i", f"sine=f={f3}:d={duration_s:.1f}",
+                "-f", "lavfi", "-i", f"sine=f={f4}:d={duration_s:.1f}",
                 "-filter_complex", fc,
                 "-c:a", "libmp3lame", "-b:a", "128k", str(out_path),
             ],

@@ -4,7 +4,7 @@
     "Double-check tts_text: translate 100% of Hindi words to Devanagari, keeping only English nouns/brands in Latin."
   ],
   "failure_counts": {
-    "roman_hindi_tts": 54,
-    "grounding_other": 6
+    "roman_hindi_tts": 56,
+    "grounding_other": 7
   }
 }

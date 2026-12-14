@@ -68,7 +68,7 @@
       "sarvam_speaker": "shubh",
       "google_voice": "hi-IN-Chirp3-HD-Fenrir",
       "google_pitch": 0.0,
-      "pace": 1.04
+      "pace": 1.02
     },
     "narrator_smooth": {
       "voice": "hi-IN-MadhurNeural",
@@ -86,7 +86,7 @@
       "sarvam_speaker": "shubh",
       "google_voice": "hi-IN-Chirp3-HD-Fenrir",
       "google_pitch": 0.0,
-      "pace": 1.1
+      "pace": 1.04
     },
     "narrator_deep": {
       "voice": "hi-IN-MadhurNeural",
@@ -147,9 +147,9 @@
       "rate": "+12%",
       "pitch": "+5Hz",
       "sarvam_speaker": "rahul",
-      "google_voice": "hi-IN-Chirp3-HD-Puck",
+      "google_voice": "hi-IN-Chirp3-HD-Fenrir",
       "google_pitch": 0.0,
-      "pace": 1.1
+      "pace": 1.03
     }
   },
   "delivery": {

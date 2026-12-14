@@ -100,6 +100,7 @@ class ShotCard:
     role: str = "build"
     tts_text: str = ""
     visual_type: str = ""
+    svg_markup: str = ""
     is_original_generated: bool = True
 
 
@@ -615,7 +616,8 @@ Return valid JSON with:
     "speaker": {speaker_field},
     "role": "hook" for the first cue, "reveal" for the cue that delivers the key fact, "cta" for the last cue, otherwise "build",
     "visual_prompt": "Cinematic physical scene, objects, lighting and characters ONLY",
-    "visual_type": "pulse_network | warning_shield | stat_counter | flow_diagram | mythic_aura | divine_clash | svg_rath | svg_hanuman | svg_krishna_arjun",
+    "visual_type": "custom_svg" (preferred: write a custom topic-specific SVG below) or one of {"mythic_aura, divine_clash, svg_rath, svg_hanuman, svg_krishna_arjun" if category == "mythic" else "pulse_network, warning_shield, stat_counter, flow_diagram"},
+    "svg_markup": "When visual_type is custom_svg, a clean <svg viewBox='0 0 800 700' width='760' height='660'>...</svg> vector illustration/diagram specifically depicting this scene's topic in vibrant #F59E0B, #38BDF8, #10B981, #FFFFFF strokes on transparent background",
     "narration_cue": "Exact sentence(s) from short_01_script_hinglish for this cut, Roman script",
     "tts_text": "The SAME sentence(s) for the voice engine: every Hindi word in Devanagari, every English word and brand name kept in English letters exactly as in narration_cue, same figures, same meaning, nothing added. Example: narration_cue 'RBI ne naya rule jaari kiya hai' -> tts_text 'RBI ने नया rule जारी किया है'"
   }}
@@ -749,6 +751,7 @@ Return valid JSON with:
                 role=role,
                 tts_text=tts_text,
                 visual_type=str(cue.get("visual_type") or "").strip(),
+                svg_markup=str(cue.get("svg_markup") or "").strip(),
             )))
         # Exactly one hook (first) and one cta (last); the LLM sometimes labels several.
         if shot_cards:

@@ -20,7 +20,8 @@ export type VisualType =
   | "divine_clash"
   | "svg_rath"
   | "svg_hanuman"
-  | "svg_krishna_arjun";
+  | "svg_krishna_arjun"
+  | "custom_svg";
 
 export interface CodeSceneItem {
   durationInFrames: number;
@@ -28,6 +29,7 @@ export interface CodeSceneItem {
   badgeText: string;
   overlayText: string;
   visualType: VisualType;
+  svgMarkup?: string;
   metricLabel?: string;
   metricValue?: number;
   metricSuffix?: string;
@@ -67,7 +69,7 @@ const CyberGrid: React.FC<{ accent: string }> = ({ accent }) => {
   );
 };
 
-const PulseNetworkGraphic: React.FC<{ accent: string }> = ({ accent }) => {
+const PulseNetworkGraphic: React.FC<{ accent: string; label: string }> = ({ accent, label }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const pop = spring({ frame, fps, config: { damping: 12, stiffness: 140 } });
@@ -109,8 +111,8 @@ const PulseNetworkGraphic: React.FC<{ accent: string }> = ({ accent }) => {
       <g transform={`translate(540, 740) scale(${pop})`}>
         <circle r="86" fill="#0F172A" stroke="#10B981" strokeWidth="5" />
         <circle r={86 + pulse * 38} fill="none" stroke="#10B981" strokeWidth="2.5" opacity={1 - pulse} />
-        <text x="0" y="10" textAnchor="middle" fill="#FFF" fontSize="34" fontWeight="900" fontFamily="system-ui">
-          UPI
+        <text x="0" y="10" textAnchor="middle" fill="#FFF" fontSize="28" fontWeight="900" fontFamily="system-ui">
+          {label.slice(0, 8)}
         </text>
       </g>
       {/* Right Receiver Node */}
@@ -153,7 +155,7 @@ const StatCounterGraphic: React.FC<{ scene: CodeSceneItem; accent: string }> = (
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const prog = spring({ frame, fps, config: { damping: 16, stiffness: 120 } });
-  const target = scene.metricValue ?? 1930;
+  const target = scene.metricValue ?? 100;
   const val = Math.round(interpolate(prog, [0, 1], [0, target]));
   const bars = [0.35, 0.55, 0.45, 0.78, 0.95];
 
@@ -173,7 +175,7 @@ const StatCounterGraphic: React.FC<{ scene: CodeSceneItem; accent: string }> = (
       }}
     >
       <div style={{ color: "#94A3B8", fontSize: 28, fontWeight: 700, fontFamily: "system-ui", marginBottom: 12 }}>
-        {scene.metricLabel || "CYBER HELPLINE"}
+        {scene.metricLabel || scene.badgeText}
       </div>
       <div style={{ color: "#FFE500", fontSize: 120, fontWeight: 900, fontFamily: "system-ui", lineHeight: 1 }}>
         {val}
@@ -202,7 +204,9 @@ const StatCounterGraphic: React.FC<{ scene: CodeSceneItem; accent: string }> = (
 const FlowDiagramGraphic: React.FC<{ scene: CodeSceneItem; accent: string }> = ({ scene, accent }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const steps = scene.steps || ["PIN sirf PAISA BHEJNE ke liye", "PAISA LENE ke liye ZERO PIN", "Fraud ho to turant 1930"];
+  const steps = (scene.steps && scene.steps.length > 0)
+    ? scene.steps
+    : [scene.overlayText || "KEY INSIGHT", scene.badgeText || "UPDATE"];
 
   return (
     <div
@@ -475,6 +479,32 @@ const SvgHanumanGraphic: React.FC<{ accent: string }> = ({ accent }) => {
 };
 
 
+const CustomSvgGraphic: React.FC<{ svgMarkup?: string; accent: string }> = ({ svgMarkup, accent }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const pop = spring({ frame, fps, config: { damping: 13, stiffness: 130 } });
+  const floatY = Math.sin(frame * 0.08) * 12;
+
+  if (!svgMarkup) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 470,
+        left: 90,
+        right: 90,
+        height: 820,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        transform: `translateY(${floatY}px) scale(${pop})`,
+        filter: `drop-shadow(0 0 28px ${accent}55)`,
+      }}
+      dangerouslySetInnerHTML={{ __html: svgMarkup }}
+    />
+  );
+};
+
 const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ scene, handle }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -498,7 +528,7 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
       }}
     >
       <CyberGrid accent={accent} />
-      {scene.visualType === "pulse_network" && <PulseNetworkGraphic accent={accent} />}
+      {scene.visualType === "pulse_network" && <PulseNetworkGraphic accent={accent} label={scene.badgeText || "CORE"} />}
       {scene.visualType === "warning_shield" && <WarningShieldGraphic accent={accent} />}
       {scene.visualType === "stat_counter" && <StatCounterGraphic scene={scene} accent={accent} />}
       {scene.visualType === "flow_diagram" && <FlowDiagramGraphic scene={scene} accent={accent} />}
@@ -507,6 +537,7 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
       {scene.visualType === "svg_rath" && <SvgRathGraphic accent={accent} />}
       {scene.visualType === "svg_krishna_arjun" && <SvgKrishnaArjunGraphic accent={accent} />}
       {scene.visualType === "svg_hanuman" && <SvgHanumanGraphic accent={accent} />}
+      {scene.visualType === "custom_svg" && <CustomSvgGraphic svgMarkup={scene.svgMarkup} accent={accent} />}
 
       {/* Top safe-zone header */}
       <div
