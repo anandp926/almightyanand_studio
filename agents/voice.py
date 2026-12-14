@@ -165,7 +165,9 @@ def build_segments(shot_cards: List[dict], category: str, playbook: Optional[dic
         role = card.get("role") if card.get("role") in ROLES else infer_role(i, len(cards))
         cfg = {**DEFAULT_VOICE, **voices.get(speaker, {})}
         role_cfg = {**DEFAULT_DELIVERY["build"], **delivery.get(role, {})}
-        pace = max(0.7, min(1.4, float(cfg.get("pace", 1.0)) * float(role_cfg.get("pace", 1.0))))
+        words_n = len(card["narration_cue"].split())
+        density_scale = 0.93 if words_n >= 11 else 1.0
+        pace = max(0.7, min(1.4, float(cfg.get("pace", 1.0)) * float(role_cfg.get("pace", 1.0)) * density_scale))
         segments.append(VoiceSegment(
             speaker=speaker,
             caption=card["narration_cue"].strip(),

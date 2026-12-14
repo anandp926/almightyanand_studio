@@ -749,13 +749,18 @@ Return valid JSON with:
             )
             if not problems and attempt < MAX_GROUNDING_ATTEMPTS:
                 cues_check = [c for c in (live_data.get("scene_cues") or []) if isinstance(c, dict)]
+                bad_cues = [
+                    f"scene {idx}: narration_cue must be pure ASCII Roman script (no Devanagari/Arabic characters)"
+                    for idx, c in enumerate(cues_check, 1)
+                    if re.search(r"[^\x00-\x7F]", str(c.get("narration_cue") or ""))
+                ]
                 bad_tts = [
                     f"scene {idx}: tts_text must write EVERY Hindi word in Devanagari (no Romanized Hindi like hai/ki/kiye/hota)"
                     for idx, c in enumerate(cues_check, 1)
-                    if not validate_tts_text(str(c.get("tts_text") or ""), str(c.get("narration_cue") or ""))
+                    if not validate_tts_text(normalize_tts_devanagari(str(c.get("tts_text") or "")), str(c.get("narration_cue") or ""))
                 ]
-                if bad_tts:
-                    problems = bad_tts[:3]
+                if bad_cues or bad_tts:
+                    problems = (bad_cues + bad_tts)[:3]
             if not problems:
                 break
             for prob in problems:
