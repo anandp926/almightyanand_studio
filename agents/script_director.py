@@ -403,6 +403,7 @@ class ScriptDirector:
         self.dry_run = dry_run
         self.memory = MemoryStore()
         self.omniroute_url = env("OMNIROUTE_BASE_URL", "http://localhost:8080/v1")
+        self.gemini_key = env("GEMINI_API_KEY") or env("GOOGLE_API_KEY") or ""
         self.groq_key = env("GROQ_API_KEY")
 
     @staticmethod
@@ -484,7 +485,35 @@ class ScriptDirector:
                 log.info(f"OmniRoute attempt {attempt} failed ({e}), falling back...")
                 break
 
-        # 2. Groq direct
+        # 2. Gemini direct (uses GEMINI_API_KEY or GOOGLE_API_KEY)
+        if self.gemini_key:
+            gemini_model = env("GEMINI_SCRIPT_MODEL", "gemini-flash-lite-latest")
+            gemini_url = f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model}:generateContent?key={self.gemini_key}"
+            gemini_payload = {
+                "systemInstruction": {"parts": [{"text": self._system_prompt()}]},
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"responseMimeType": "application/json", "temperature": 0.4},
+            }
+            for attempt in range(1, 3):
+                try:
+                    req = urllib.request.Request(
+                        gemini_url,
+                        data=json.dumps(gemini_payload).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    with urllib.request.urlopen(req, timeout=45) as resp:
+                        gdata = json.loads(resp.read().decode("utf-8"))
+                    content = gdata["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    if content.startswith("```"):
+                        content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
+                    result = json.loads(content)
+                    log.info(f"✅ LLM response received via Gemini ({gemini_model})")
+                    return result
+                except Exception as e:
+                    log.warning(f"Gemini API call attempt {attempt} failed: {e}")
+                    time.sleep(1.5)
+
+        # 3. Groq direct
         if not self.groq_key:
             raise RuntimeError("GROQ_API_KEY is not configured and OmniRoute is unreachable.")
 
