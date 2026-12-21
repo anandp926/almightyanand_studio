@@ -32,6 +32,7 @@ import argparse
 import json
 import logging
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -116,6 +117,37 @@ class InstagramPublisher:
         except Exception as e:
             log.warning(f"Could not delete temp GCS blob {blob_name}: {e}")
 
+    def _upload_resumable_to_meta(self, creation_id: str, video_path: Path, upload_uri: Optional[str] = None) -> dict:
+        """
+        Official Meta Resumable Upload for Instagram Reels (`rupload.facebook.com`).
+        Uploads a local MP4 directly without needing GCS or a public HTTPS URL.
+        """
+        url = upload_uri or f"https://rupload.facebook.com/ig-api-upload/{GRAPH_API_VERSION}/{creation_id}"
+        file_size = video_path.stat().st_size
+        data = video_path.read_bytes()
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method="POST",
+            headers={
+                "Authorization": f"OAuth {self.access_token}",
+                "offset": "0",
+                "file_size": str(file_size),
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=300) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = ""
+            try:
+                body = e.read().decode("utf-8", errors="replace")
+            except Exception:
+                pass
+            log.warning(f"rupload returned HTTP {e.code} ({body or e.reason}); checking container status...")
+            return {"success": False, "http_code": e.code, "error": body or str(e)}
+
     def _wait_for_container(self, creation_id: str, timeout_s: int = 180) -> str:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
@@ -152,26 +184,47 @@ class InstagramPublisher:
 
         temp_blob = ""
         try:
-            if not video_url:
-                if not video_path or not Path(video_path).exists():
-                    raise FileNotFoundError(f"Reel video not found: {video_path}")
-                log.info(f"☁️ Uploading {Path(video_path).name} temporarily to GCS for Meta ingestion...")
-                video_url, temp_blob = self._upload_temp_to_gcs(Path(video_path))
+            if not video_url and (not video_path or not Path(video_path).exists()):
+                raise FileNotFoundError(f"Reel video not found: {video_path}")
 
-            log.info(f"📤 Creating official IG Reels container for @{self.username}...")
-            container = self._post_form(
-                f"{self.ig_user_id}/media",
-                {
-                    "media_type": "REELS",
-                    "video_url": video_url,
-                    "caption": caption,
-                    "share_to_feed": "true" if share_to_feed else "false",
-                    "access_token": self.access_token,
-                },
-            )
-            creation_id = str(container.get("id") or "")
-            if not creation_id:
-                raise RuntimeError(f"Meta API did not return a container id: {container}")
+            use_resumable = not video_url and self.graph_host == "graph.facebook.com"
+            container_payload = {
+                "media_type": "REELS",
+                "caption": caption,
+                "share_to_feed": "true" if share_to_feed else "false",
+                "access_token": self.access_token,
+            }
+
+            if use_resumable:
+                vp = Path(video_path)
+                log.info(f"📤 Creating resumable IG Reels container for @{self.username} ({vp.name}, {vp.stat().st_size / (1024*1024):.1f} MB)...")
+                container_payload["upload_type"] = "resumable"
+                container = self._post_form(f"{self.ig_user_id}/media", container_payload)
+                creation_id = str(container.get("id") or "")
+                if not creation_id:
+                    raise RuntimeError(f"Meta API did not return a container id: {container}")
+                upload_uri = container.get("uri")
+                log.info(f"⬆️ Uploading video bytes directly to Meta rupload (container {creation_id})...")
+                upload_res = self._upload_resumable_to_meta(creation_id, vp, upload_uri=upload_uri)
+                if not upload_res.get("success", True):
+                    status = self._get_json(
+                        creation_id,
+                        {"fields": "status_code,status", "access_token": self.access_token},
+                    )
+                    code = str(status.get("status_code") or "").upper()
+                    if code not in ("FINISHED", "IN_PROGRESS"):
+                        raise RuntimeError(f"Meta resumable upload failed: {upload_res} (container={status})")
+                    log.info(f"Container {creation_id} accepted bytes (status={code}); continuing to publish...")
+            else:
+                if not video_url:
+                    log.info(f"☁️ Uploading {Path(video_path).name} temporarily to GCS for Meta ingestion...")
+                    video_url, temp_blob = self._upload_temp_to_gcs(Path(video_path))
+                container_payload["video_url"] = video_url
+                log.info(f"📤 Creating official IG Reels container for @{self.username}...")
+                container = self._post_form(f"{self.ig_user_id}/media", container_payload)
+                creation_id = str(container.get("id") or "")
+                if not creation_id:
+                    raise RuntimeError(f"Meta API did not return a container id: {container}")
 
             self._wait_for_container(creation_id)
 
