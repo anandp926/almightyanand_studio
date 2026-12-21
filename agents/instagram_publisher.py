@@ -102,18 +102,30 @@ class InstagramPublisher:
         Uploads MP4 to GCS and returns (https_url, blob_name).
         Uses google-cloud-storage if installed; generates a 1-hour v4 signed URL
         so Meta can fetch the Reel without making the bucket permanently public.
+        Supports both local service-account keys and GCE VM ADC via IAM signBlob.
         """
         if not self.gcs_bucket:
             raise RuntimeError("GCS_BUCKET is not set. Pass --video-url or configure GCS_BUCKET.")
         from datetime import timedelta
+        import google.auth
+        from google.auth.transport.requests import Request
         from google.cloud import storage
 
-        client = storage.Client()
+        creds, project = google.auth.default()
+        if not creds.valid:
+            creds.refresh(Request())
+        client = storage.Client(credentials=creds, project=project)
         bucket = client.bucket(self.gcs_bucket)
         blob_name = f"ig_reels_tmp/{int(time.time())}_{video_path.name}"
         blob = bucket.blob(blob_name)
         blob.upload_from_filename(str(video_path), content_type="video/mp4")
-        signed_url = blob.generate_signed_url(version="v4", expiration=timedelta(hours=1), method="GET")
+
+        sign_kwargs = {"version": "v4", "expiration": timedelta(hours=1), "method": "GET"}
+        if not hasattr(creds, "sign_bytes") and getattr(creds, "service_account_email", None):
+            creds.refresh(Request())
+            sign_kwargs["service_account_email"] = creds.service_account_email
+            sign_kwargs["access_token"] = creds.token
+        signed_url = blob.generate_signed_url(**sign_kwargs)
         return signed_url, blob_name
 
     def _delete_temp_gcs(self, blob_name: str):
@@ -156,7 +168,7 @@ class InstagramPublisher:
             log.warning(f"rupload returned HTTP {e.code} ({body or e.reason}); checking container status...")
             return {"success": False, "http_code": e.code, "error": body or str(e)}
 
-    def _wait_for_container(self, creation_id: str, timeout_s: int = 180) -> str:
+    def _wait_for_container(self, creation_id: str, timeout_s: int = 240) -> str:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             res = self._get_json(
@@ -195,7 +207,7 @@ class InstagramPublisher:
             if not video_url and (not video_path or not Path(video_path).exists()):
                 raise FileNotFoundError(f"Reel video not found: {video_path}")
 
-            use_resumable = not video_url and self.graph_host == "graph.facebook.com"
+            use_resumable = not video_url and not self.gcs_bucket and self.graph_host == "graph.facebook.com"
             container_payload = {
                 "media_type": "REELS",
                 "caption": caption,
