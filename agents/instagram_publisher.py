@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""
+instagram_publisher.py — Official Meta Instagram Graph API Reels Publisher
+
+Strictly uses the official Meta Instagram API (zero password login, zero bots):
+  - Default: Instagram API with Instagram Login (`graph.instagram.com/v22.0`) —
+    works directly with `@thealmightyanand_` Professional/Creator account without
+    needing a Facebook Page.
+  - Optional: Facebook/Unified Login (`IG_GRAPH_HOST=graph.facebook.com`).
+
+Flow:
+  1. NO username/password login.
+  2. NO unofficial libraries, browser bots, or scraping.
+  3. Uploads the local 9:16 MP4 temporarily to a public HTTPS URL (via GCS bucket
+     when `GCS_BUCKET` is configured), creates a Reels media container, polls
+     until `FINISHED`, publishes via `media_publish`, and deletes the temp object.
+
+Required `.env` keys for live publishing:
+  INSTAGRAM_ENABLED=true
+  IG_USERNAME=thealmightyanand_
+  IG_USER_ID=<numeric Instagram Business/Creator Account ID>
+  IG_ACCESS_TOKEN=<official long-lived Meta OAuth token>
+  IG_GRAPH_HOST=graph.instagram.com   # optional (or graph.facebook.com)
+  GCS_BUCKET=<bucket for temporary HTTPS ingestion> (or pass --video-url)
+
+CLI Entrypoint:
+  python -m agents.instagram_publisher --dry-run
+  python -m agents.instagram_publisher --video renders/file.mp4 --caption "..."
+"""
+
+import argparse
+import json
+import logging
+import time
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from agents.settings import env, env_bool
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [IG-PUBLISHER] %(levelname)s %(message)s",
+)
+log = logging.getLogger("instagram_publisher")
+
+GRAPH_API_VERSION = "v22.0"
+DEFAULT_GRAPH_HOST = "graph.instagram.com"
+
+
+@dataclass
+class InstagramPublishRecord:
+    username: str
+    media_id: str
+    permalink: str
+    status: str
+    caption_preview: str
+    published_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class InstagramPublisher:
+    def __init__(self, dry_run: bool = False):
+        self.dry_run = dry_run
+        self.enabled = env_bool("INSTAGRAM_ENABLED", False)
+        self.username = env("IG_USERNAME", "thealmightyanand_")
+        self.ig_user_id = env("IG_USER_ID", "")
+        self.access_token = env("IG_ACCESS_TOKEN", "")
+        self.gcs_bucket = env("GCS_BUCKET", "")
+        host = env("IG_GRAPH_HOST", DEFAULT_GRAPH_HOST).strip().rstrip("/")
+        if host.startswith("https://"):
+            host = host[len("https://"):]
+        self.graph_host = host or DEFAULT_GRAPH_HOST
+        self.graph_base_url = f"https://{self.graph_host}/{GRAPH_API_VERSION}"
+
+    def _post_form(self, path: str, data: dict, timeout: int = 30) -> dict:
+        url = f"{self.graph_base_url}/{path.lstrip('/')}"
+        encoded = urllib.parse.urlencode(data).encode("utf-8")
+        req = urllib.request.Request(url, data=encoded, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _get_json(self, path: str, params: dict, timeout: int = 30) -> dict:
+        qs = urllib.parse.urlencode(params)
+        url = f"{self.graph_base_url}/{path.lstrip('/')}?{qs}"
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _upload_temp_to_gcs(self, video_path: Path) -> tuple[str, str]:
+        """
+        Uploads MP4 to GCS and returns (https_url, blob_name).
+        Uses google-cloud-storage if installed; generates a 1-hour v4 signed URL
+        so Meta can fetch the Reel without making the bucket permanently public.
+        """
+        if not self.gcs_bucket:
+            raise RuntimeError("GCS_BUCKET is not set. Pass --video-url or configure GCS_BUCKET.")
+        from datetime import timedelta
+        from google.cloud import storage
+
+        client = storage.Client()
+        bucket = client.bucket(self.gcs_bucket)
+        blob_name = f"ig_reels_tmp/{int(time.time())}_{video_path.name}"
+        blob = bucket.blob(blob_name)
+        blob.upload_from_filename(str(video_path), content_type="video/mp4")
+        signed_url = blob.generate_signed_url(version="v4", expiration=timedelta(hours=1), method="GET")
+        return signed_url, blob_name
+
+    def _delete_temp_gcs(self, blob_name: str):
+        if not blob_name or not self.gcs_bucket:
+            return
+        try:
+            from google.cloud import storage
+            storage.Client().bucket(self.gcs_bucket).blob(blob_name).delete()
+        except Exception as e:
+            log.warning(f"Could not delete temp GCS blob {blob_name}: {e}")
+
+    def _wait_for_container(self, creation_id: str, timeout_s: int = 180) -> str:
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            res = self._get_json(
+                creation_id,
+                {"fields": "status_code,status", "access_token": self.access_token},
+            )
+            code = str(res.get("status_code") or "").upper()
+            if code == "FINISHED":
+                return code
+            if code in ("ERROR", "EXPIRED"):
+                raise RuntimeError(f"Instagram container failed: {res}")
+            log.info(f"Waiting for IG container {creation_id} (status={code or 'IN_PROGRESS'})...")
+            time.sleep(5)
+        raise TimeoutError(f"Instagram container {creation_id} did not finish within {timeout_s}s.")
+
+    def publish_reel(
+        self,
+        video_path: Optional[Path],
+        caption: str,
+        video_url: Optional[str] = None,
+        share_to_feed: bool = True,
+    ) -> InstagramPublishRecord:
+        if self.dry_run:
+            return self.publish_dry_run(caption)
+
+        if not self.enabled:
+            raise RuntimeError("INSTAGRAM_ENABLED is false in .env.")
+        if not self.ig_user_id or not self.access_token:
+            raise RuntimeError(
+                "Missing IG_USER_ID or IG_ACCESS_TOKEN in .env. "
+                "Complete official Meta Graph API OAuth setup first (no password login)."
+            )
+
+        temp_blob = ""
+        try:
+            if not video_url:
+                if not video_path or not Path(video_path).exists():
+                    raise FileNotFoundError(f"Reel video not found: {video_path}")
+                log.info(f"☁️ Uploading {Path(video_path).name} temporarily to GCS for Meta ingestion...")
+                video_url, temp_blob = self._upload_temp_to_gcs(Path(video_path))
+
+            log.info(f"📤 Creating official IG Reels container for @{self.username}...")
+            container = self._post_form(
+                f"{self.ig_user_id}/media",
+                {
+                    "media_type": "REELS",
+                    "video_url": video_url,
+                    "caption": caption,
+                    "share_to_feed": "true" if share_to_feed else "false",
+                    "access_token": self.access_token,
+                },
+            )
+            creation_id = str(container.get("id") or "")
+            if not creation_id:
+                raise RuntimeError(f"Meta API did not return a container id: {container}")
+
+            self._wait_for_container(creation_id)
+
+            published = self._post_form(
+                f"{self.ig_user_id}/media_publish",
+                {"creation_id": creation_id, "access_token": self.access_token},
+            )
+            media_id = str(published.get("id") or "")
+            permalink = ""
+            if media_id:
+                try:
+                    info = self._get_json(
+                        media_id,
+                        {"fields": "permalink", "access_token": self.access_token},
+                    )
+                    permalink = str(info.get("permalink") or "")
+                except Exception:
+                    permalink = ""
+
+            log.info(f"✅ Published Reel to @{self.username}: {permalink or media_id}")
+            return InstagramPublishRecord(
+                username=self.username,
+                media_id=media_id,
+                permalink=permalink,
+                status="PUBLISHED",
+                caption_preview=caption[:80],
+            )
+        finally:
+            if temp_blob:
+                self._delete_temp_gcs(temp_blob)
+
+    def publish_dry_run(self, caption: str = "") -> InstagramPublishRecord:
+        log.info(f"[DRY-RUN] Would publish Reel to @{self.username} via official Meta API {self.graph_base_url}")
+        return InstagramPublishRecord(
+            username=self.username,
+            media_id="mock_ig_media_id",
+            permalink=f"https://www.instagram.com/{self.username}/",
+            status="DRY_RUN",
+            caption_preview=caption[:80],
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Official Meta Instagram Graph API Reels Publisher")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--video", type=str, default=None, help="Local 9:16 MP4 path")
+    parser.add_argument("--video-url", type=str, default=None, help="Public HTTPS MP4 URL")
+    parser.add_argument("--caption", type=str, default="Almighty Anand #Shorts #Reels")
+    args = parser.parse_args()
+
+    pub = InstagramPublisher(dry_run=args.dry_run)
+    rec = pub.publish_reel(
+        video_path=Path(args.video) if args.video else None,
+        caption=args.caption,
+        video_url=args.video_url,
+    )
+    print(json.dumps(rec.__dict__, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -211,6 +211,42 @@ class MediaDispatcher:
             log.warning(f"Pexels API fallback failed: {e}")
         return None
 
+    def _fetch_wikimedia_commons(self, query: str, skip: int = 0) -> Optional[bytes]:
+        """Free public-domain / CC high-res art & photography from Wikimedia Commons."""
+        try:
+            clean_q = re.sub(r"[^\w\s]", " ", query).strip()
+            short_q = " ".join(clean_q.split()[:5])
+            if not short_q:
+                return None
+            api = (
+                "https://commons.wikimedia.org/w/api.php?action=query&generator=search"
+                f"&gsrnamespace=6&gsrsearch={urllib.parse.quote(short_q + ' filetype:bitmap')}"
+                "&gsrlimit=8&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1280&format=json"
+            )
+            req = urllib.request.Request(api, headers={"User-Agent": "AlmightyAnandStudio/2.0 (contact@almightyanand.hq)"})
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            pages = list((data.get("query", {}).get("pages") or {}).values())
+            valid = []
+            for p in pages:
+                info = (p.get("imageinfo") or [{}])[0]
+                mime = info.get("mime", "")
+                w, h = info.get("width", 0), info.get("height", 0)
+                url = info.get("thumburl") or info.get("url")
+                if mime in ("image/jpeg", "image/png") and w >= 700 and h >= 500 and url:
+                    valid.append(url)
+            if not valid:
+                return None
+            chosen = valid[skip % len(valid)]
+            req_img = urllib.request.Request(chosen, headers={"User-Agent": "AlmightyAnandStudio/2.0"})
+            with urllib.request.urlopen(req_img, timeout=15) as r_img:
+                img_bytes = r_img.read()
+            if len(img_bytes) > 25_000:
+                return img_bytes
+        except Exception as e:
+            log.warning(f"Wikimedia Commons fallback failed: {e}")
+        return None
+
     def dispatch_media(self, shot_cards: List[dict], production_id: str, seed_salt: int = 0) -> List[Path]:
         """
         Generates one 1080x1920 image per shot card. `seed_salt` (the QA attempt
@@ -257,6 +293,13 @@ class MediaDispatcher:
                 image_bytes = self._fetch_pexels_royalty_free(f"{overlay_text} technology", page=1 + seed_salt)
                 if image_bytes:
                     source_used = "pexels_royalty_free"
+
+            # 5. Free Wikimedia Commons high-res bitmap / classical art / heritage photos
+            if not image_bytes:
+                wm_query = str(card.get("wiki_query") or overlay_text or vis_prompt)
+                image_bytes = self._fetch_wikimedia_commons(wm_query, skip=(i - 1) + seed_salt)
+                if image_bytes:
+                    source_used = "wikimedia_commons"
 
             if not image_bytes:
                 raise RuntimeError(

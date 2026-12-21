@@ -168,6 +168,29 @@ class AnalyticsReviewer:
                 }
         return metrics
 
+    def fetch_data_api_metrics(self, videos: List[dict]) -> Dict[str, dict]:
+        """
+        Fallback using YouTube Data API v3 (`videos().list`) when YouTube Analytics API
+        is disabled. Fetches real viewCount and likeCount (avd_percent stays None).
+        """
+        from agents.publisher import Publisher
+
+        yt = Publisher(dry_run=False)._get_youtube_service()
+        ids = [v["video_id"] for v in videos if v.get("video_id")]
+        metrics: Dict[str, dict] = {}
+        for i in range(0, len(ids), 50):
+            batch = ids[i:i + 50]
+            resp = yt.videos().list(part="statistics", id=",".join(batch)).execute()
+            for item in resp.get("items", []) or []:
+                st = item.get("statistics", {}) or {}
+                metrics[item["id"]] = {
+                    "views": int(st.get("viewCount", 0) or 0),
+                    "likes": int(st.get("likeCount", 0) or 0),
+                    "watch_minutes": 0.0,
+                    "avd_percent": None,
+                }
+        return metrics
+
     def fetch_retention_curve(self, video_id: str) -> List[tuple]:
         """[(elapsed ratio, audience watch ratio)] for one video. Raises on API failure."""
         from googleapiclient.discovery import build
@@ -291,21 +314,57 @@ class AnalyticsReviewer:
         if not videos:
             return no_data(f"No videos published {REVIEW_MIN_AGE_DAYS}–{REVIEW_MAX_AGE_DAYS} days ago.")
 
+        data_api_only = False
         try:
             metrics = self.fetch_video_metrics(videos)
         except Exception as e:
-            log.warning(f"⚠️ YouTube Analytics API unavailable: {e}")
-            return no_data(f"YouTube Analytics API unavailable ({e}).")
+            if "accessNotConfigured" in str(e) or "youtubeAnalytics" in str(e):
+                log.warning(f"⚠️ YouTube Analytics API disabled ({e}); falling back to YouTube Data API v3 views/likes.")
+                try:
+                    videos = self.memory.get_videos_for_review(0, 30)
+                    metrics = self.fetch_data_api_metrics(videos)
+                    data_api_only = True
+                except Exception as e2:
+                    log.warning(f"⚠️ YouTube Data API fallback also failed: {e2}")
+                    return no_data(f"YouTube Analytics & Data API unavailable ({e2}).")
+            else:
+                log.warning(f"⚠️ YouTube Analytics API unavailable: {e}")
+                return no_data(f"YouTube Analytics API unavailable ({e}).")
 
         measured: List[dict] = []
         for video in videos:
             m = metrics.get(video["video_id"])
             if not m:
                 continue
-            self.memory.update_video_metrics(video["video_id"], m["views"], m["watch_minutes"], m["avd_percent"])
+            self.memory.update_video_metrics(
+                video["video_id"],
+                m["views"],
+                m.get("watch_minutes", 0.0),
+                m.get("avd_percent"),
+                likes=m.get("likes"),
+            )
             video.update(m)
             if m["views"] >= self.min_views:
                 measured.append(video)
+
+        if data_api_only:
+            total_views = sum(v.get("views", 0) for v in videos if v.get("views") is not None)
+            synced = sum(1 for v in videos if v["video_id"] in metrics)
+            log.info(f"📊 Synced YouTube Data API stats for {synced} videos ({total_views} total views). AVD unavailable until Analytics API is enabled.")
+            return DailyReviewReport(
+                date=today_str,
+                channel_name="Almighty Anand",
+                data_available=synced > 0,
+                videos_reviewed=synced,
+                views=total_views,
+                watch_time_hours=0.0,
+                avg_retention_percent=None,
+                active_style=active_style,
+                pivot_triggered=False,
+                pivot_reason="Data API fallback: view/like counts synced; AVD requires YouTube Analytics API.",
+                playbook_update={"updated": False, "reason": "data_api_only"},
+                notes=["Synced real viewCount/likeCount via YouTube Data API v3."],
+            )
 
         if not measured:
             return no_data(f"No reviewed video has reached {self.min_views} views yet.")

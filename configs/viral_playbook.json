@@ -57,7 +57,7 @@
         }
       ],
       "bgm_mood": "calm",
-      "script_words_target": 80
+      "script_words_target": 140
     },
     "psychology": {
       "default_speaker": "narrator_smooth",
@@ -74,7 +74,7 @@
         }
       ],
       "bgm_mood": "curious",
-      "script_words_target": 78
+      "script_words_target": 140
     },
     "mystery": {
       "default_speaker": "narrator_deep",
@@ -91,7 +91,7 @@
         }
       ],
       "bgm_mood": "urgent",
-      "script_words_target": 80
+      "script_words_target": 140
     }
   },
   "character_voices": {

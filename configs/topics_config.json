@@ -25,13 +25,13 @@
     "series b", "seed round", "cloud infrastructure", "b2b", "saas funding",
     "earnings call", "quarterly results", "ipo filing", "devops", "datacenter",
     "radnet", "cyber incident", "disrupted some services", "money market operations",
-    "press release", "tenders", "corporate", "b2c", "martech", "adtech", "fintech funding"
+    "press release", "tenders", "corporate", "b2c", "martech", "adtech", "fintech funding",
+    "advance tax", "itr-2", "superconductor", "cuprates", "in mice", "alzheimer", "centrifugal"
   ],
   "direct_feeds": [
     {"url": "https://www.livescience.com/feeds/all", "source": "livescience", "pillar": "mystery"},
     {"url": "https://www.atlasobscura.com/feeds/latest", "source": "atlasobscura", "pillar": "mystery"},
     {"url": "https://www.sciencedaily.com/rss/mind_brain.xml", "source": "sciencedaily_mind", "pillar": "psychology"},
-    {"url": "https://www.livemint.com/rss/money", "source": "livemint_money", "pillar": "finance"},
     {"url": "https://indianexpress.com/section/explained/feed/", "source": "ie_explained", "pillar": null},
     {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null}
   ],
@@ -45,7 +45,29 @@
     {"slug": "Konark_Sun_Temple", "pillar": "mythic"},
     {"slug": "Rani_ki_Vav", "pillar": "mythic"},
     {"slug": "Nalanda_mahavihara", "pillar": "mythic"},
-    {"slug": "Kurukshetra_War", "pillar": "mythic"}
+    {"slug": "Kurukshetra_War", "pillar": "mythic"},
+    {"slug": "Brahma", "pillar": "mythic"},
+    {"slug": "Samudra_Manthana", "pillar": "mythic"},
+    {"slug": "Narasimha", "pillar": "mythic"},
+    {"slug": "Sudarshana_Chakra", "pillar": "mythic"},
+    {"slug": "Kumbhakarna", "pillar": "mythic"},
+    {"slug": "Bhishma", "pillar": "mythic"},
+    {"slug": "Abhimanyu", "pillar": "mythic"},
+    {"slug": "Meenakshi_Temple", "pillar": "mythic"},
+    {"slug": "Brihadisvara_Temple", "pillar": "mythic"},
+    {"slug": "Ajanta_Caves", "pillar": "mythic"},
+    {"slug": "Elephanta_Caves", "pillar": "mythic"},
+    {"slug": "Shani_Shingnapur", "pillar": "mystery"},
+    {"slug": "Karni_Mata_Temple", "pillar": "mystery"},
+    {"slug": "Magnetic_Hill_(India)", "pillar": "mystery"},
+    {"slug": "Bhangarh_Fort", "pillar": "mystery"},
+    {"slug": "Kuldhara", "pillar": "mystery"},
+    {"slug": "Roopkund", "pillar": "mystery"},
+    {"slug": "Lonar_Lake", "pillar": "mystery"},
+    {"slug": "Dunning–Kruger_effect", "pillar": "psychology"},
+    {"slug": "Bystander_effect", "pillar": "psychology"},
+    {"slug": "Zeigarnik_effect", "pillar": "psychology"},
+    {"slug": "Placebo", "pillar": "psychology"}
   ],
   "google_news_queries": [
     {"query": "Mahabharat+OR+Hanuman+OR+Jagannath+temple+mystery+facts+India", "pillar": "mythic"},

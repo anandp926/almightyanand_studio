@@ -103,6 +103,13 @@ class ShotCard:
     tts_text: str = ""
     visual_type: str = ""
     svg_markup: str = ""
+    template: str = ""
+    camera_motion: str = ""
+    shot_type: str = ""
+    choreography: str = ""
+    interactive_label: str = ""
+    scene_spec: Optional[dict] = None
+    llm_spec: Optional[dict] = None
     is_original_generated: bool = True
 
 
@@ -117,7 +124,10 @@ class ShortVariant:
     suspense_ending_hinglish: str = ""
     narration_script_hinglish: str = ""
     word_count: int = 0
+    character_bible: List[dict] = field(default_factory=list)
     shot_cards: List[dict] = field(default_factory=list)
+    hashtags: List[str] = field(default_factory=list)
+    youtube_category_id: str = ""
 
 
 @dataclass
@@ -234,15 +244,57 @@ def character_brief(characters: Optional[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_short_description(hook: str, category: str, has_affiliates: bool, series: Optional[dict] = None) -> str:
+def _normalize_hashtags(raw_tags: Optional[List[str]], series: Optional[dict] = None) -> str:
+    """Clean LLM-generated content-specific hashtags into a tight 4-6 tag string."""
+    if not raw_tags or not isinstance(raw_tags, list):
+        return ""
+    cleaned: List[str] = []
+    seen = set()
+    for t in raw_tags:
+        tag = re.sub(r"[^\w]", "", str(t).strip().lstrip("#"))
+        if not tag or tag.lower() in seen:
+            continue
+        seen.add(tag.lower())
+        cleaned.append(f"#{tag}")
+    if "shorts" not in seen:
+        cleaned.insert(0, "#Shorts")
+        seen.add("shorts")
+    if series and series.get("hashtag"):
+        s_tag = re.sub(r"[^\w]", "", str(series["hashtag"]).strip().lstrip("#"))
+        if s_tag and s_tag.lower() not in seen:
+            cleaned.append(f"#{s_tag}")
+            seen.add(s_tag.lower())
+    return " ".join(cleaned[:6])
+
+
+def _clean_short_title(raw_title: str, fallback_topic: str) -> str:
+    """Ensure a clean curiosity-gap title ending with a single #Shorts without trailing colons/dashes."""
+    t = (raw_title or f"{fallback_topic[:45]} #Shorts").strip()
+    core = re.sub(r"\s*#shorts\b", "", t, flags=re.IGNORECASE).strip().rstrip(" :-–—|")
+    if not core:
+        core = fallback_topic[:45].rstrip(" :-–—|")
+    if len(core) > 85:
+        core = core[:85].rsplit(" ", 1)[0].rstrip(" :-–—|")
+    return f"{core} #Shorts"
+
+
+def build_short_description(
+    hook: str,
+    category: str,
+    has_affiliates: bool,
+    series: Optional[dict] = None,
+    custom_hashtags: Optional[List[str]] = None,
+) -> str:
     lines = [hook.strip()]
     if series:
         lines.append(f"{series['name']}. {series.get('cta', '')}".strip())
     if has_affiliates:
         lines.append(PROFILE_LINK_CTA)
-    hashtags = CATEGORY_HASHTAGS.get(category, CATEGORY_HASHTAGS["technology"])
-    if series and series.get("hashtag"):
-        hashtags = f"{hashtags} {series['hashtag']}"
+    hashtags = _normalize_hashtags(custom_hashtags, series)
+    if not hashtags:
+        hashtags = CATEGORY_HASHTAGS.get(category, CATEGORY_HASHTAGS["technology"])
+        if series and series.get("hashtag"):
+            hashtags = f"{hashtags} {series['hashtag']}"
     lines.append(hashtags)
     return "\n\n".join(line for line in lines if line)
 
@@ -272,6 +324,24 @@ def extract_numbers(text: str) -> set:
         if cleaned:
             numbers.add(cleaned)
     return numbers
+
+
+_HINGLISH_MARKERS = {
+    "hai", "hain", "ka", "ki", "ke", "ko", "se", "mein", "aur",
+    "tha", "thi", "kya", "kyun", "kyunki", "kaise", "jab", "tab", "ek",
+    "woh", "wo", "yeh", "ye", "ne", "liye", "pe", "bhi", "nahi", "na",
+    "toh", "hi", "hua", "hui", "hota", "hoti", "hote", "raha", "rahi", "gaya", "gayi", "gaye",
+    "kar", "karo", "karte", "dekho", "dekha", "suno", "samjho", "batao",
+    "apna", "apne", "aap", "aapko", "hum", "main", "unka", "unke", "uska",
+    "uske", "iske", "iska", "sab", "ab", "phir", "lekin", "agar", "magar",
+    "sirf", "baat", "pehle", "baad", "tak", "kyuki", "isliye", "unhone", "inke",
+    "kehte", "rehte", "chale", "raaz", "sach", "matlab", "gaon", "mandir", "paani",
+}
+
+
+def _is_pure_english_cue(text: str) -> bool:
+    words = re.findall(r"[a-zA-Z]+", (text or "").lower())
+    return len(words) >= 4 and not any(w in _HINGLISH_MARKERS for w in words)
 
 
 def collect_script_text(live_data: dict) -> str:
@@ -330,6 +400,14 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
     if unsupported:
         problems.append(f"figures not found in the source: {', '.join(unsupported)}")
 
+    for idx, cue in enumerate(live_data.get("scene_cues") or [], 1):
+        cue_text = str((cue or {}).get("narration_cue") or "").strip()
+        if _is_pure_english_cue(cue_text):
+            problems.append(
+                f"scene {idx}: narration_cue slipped into full English ('{cue_text[:60]}'). "
+                "Rewrite EVERY sentence in spoken Hinglish (Hindi grammar + English nouns only)."
+            )
+
     return problems
 
 
@@ -350,7 +428,9 @@ _ROMAN_TO_DEVANAGARI = {
     "sab": "सब", "sabse": "सबसे", "apna": "अपना", "apne": "अपने", "apni": "अपनी",
     "koi": "कोई", "kuch": "कुछ", "lekin": "लेकिन", "kyunki": "क्योंकि",
     "pehle": "पहले", "baad": "बाद", "ab": "अब", "bahut": "बहुत", "bohot": "बहुत",
-    "jaise": "जैसे", "hamesha": "हमेशा",
+    "jaise": "जैसे", "hamesha": "हमेशा", "banaye": "बनाए", "banaya": "बनाया",
+    "karo": "करो", "rehte": "रहते", "jaate": "जाते", "aate": "आते", "chale": "चले",
+    "hua": "हुआ", "hui": "हुई", "hue": "हुए", "badi": "बड़ी", "khula": "खुला",
 }
 _ROMAN_HINDI_STOPWORDS = frozenset(_ROMAN_TO_DEVANAGARI.keys())
 _ROMAN_HINDI_RE = re.compile(
@@ -523,7 +603,7 @@ class ScriptDirector:
         groq_payload = {
             **payload,
             "model": env("GROQ_MODEL", LLM_MODEL),
-            "max_tokens": 8192,
+            "max_tokens": 3500,
             "reasoning_effort": "low",
         }
         for attempt in range(1, 4):
@@ -614,7 +694,7 @@ class ScriptDirector:
             speaker_field = f'"{default_speaker}"'
             voice_rule = f'- Solo narration: every scene\'s speaker MUST be "{default_speaker}". Do not switch voices.'
             cast_header = f"DEFAULT SPEAKER: {default_speaker}\n\n"
-        lo, hi = max(40, words_target - 8), words_target + 5
+        lo, hi = max(200, words_target), max(260, words_target + 60)
         if source_context:
             source_block = (
                 "SOURCE MATERIAL (the ONLY facts you may use):\n"
@@ -655,8 +735,15 @@ HOOK STRUCTURES THAT HAVE WORKED FOR THIS PILLAR (adapt the rhythm only; never r
 - Use only facts from the SOURCE MATERIAL. Digits only for figures that appear there.
 - NEVER mention company spokespeople, CEO/executive names, or PR/interview sources.
 - Start short_01_script_hinglish with a punchy curiosity-gap question or hook (not a flat statement).
+- Write in simple, conversational 5th-grade Hinglish—avoid dense academic jargon, obscure scientific terms, or boring decimal stats. Tell the complete story naturally without rushing.
+- STRICT HINGLISH ONLY: NEVER write a full English sentence (like "He is seated on a lotus..."). Every single sentence must use Hindi grammar/verbs in Roman script (e.g. "Woh ek kamal par baithe hain...").
+- Tell a complete, gripping 50-70 second story (14 to 16 scene_cues, 200-260 words total) without rushing.
+- FULL CAST & CREW: Design 2-4 distinct characters in `character_bible` (hero, rival/antagonist, mentor, or witness—each with distinct `outfitColor`, `accentColor`, `hairStyle`, `crownType`, `robeStyle`, and `prop`). Use `two_shot` and `split_reveal` scenes with 2-3 characters interacting on screen (never repeat the exact same single character pose across every cut; vary `shot_type`, `pose`, and `expression`).
+- For pure object/atmosphere shots (`object_closeup`), use `characters: []` with a non-"none" `focalObject` (`lingam_of_fire`, `chakra_wheel`, `scales_of_karma`, `brain_network`) and `lightingElement`.
 - Sentences of 6-10 words with '...' pauses for natural TTS delivery.
-- End with a seamless loop line or open-loop curiosity twist that connects naturally back to the opening hook (avoid generic 'Comment mein batao').
+- MID-VIDEO PATTERN INTERRUPT (fixes middle drop-off): Around scene 6-8, drop a sharp curiosity twist (e.g. "Lekin asli raaz toh abhi baaki hai..." or "Par yahan sabse bada twist aata hai...") with a dramatic `shake_zoom` + `split_reveal` cut.
+- SERIALIZED SUBSCRIBE HOOK: End with an open-loop cliffhanger or Part-2 tease that invites viewers to subscribe for the next episode (e.g. "...iska agla raaz aur bhi gehra hai, Part 2 miss na ho isliye abhi Subscribe karo!").
+- VISUAL VARIETY: Vary `backdrop`, `lightingElement`, `shot_type`, and characters across consecutive scenes so no two back-to-back shots look identical.
 - Order scene_cues 1-to-1 with the narration. Never request text, logos, signs, or UI screens in visual_prompt.
 {voice_rule}
 - The characters explain and entertain. They never give financial, legal, medical or political advice.
@@ -664,10 +751,21 @@ HOOK STRUCTURES THAT HAVE WORKED FOR THIS PILLAR (adapt the rhythm only; never r
 Return valid JSON with:
 "long_form_title": 16:9 title (Hinglish/English),
 "long_form_summary_hinglish": up to 100 words in Hinglish, same source-only rule,
-"short_01_title": vertical Short title ending with #Shorts,
+"short_01_title": "scroll-stopping Hinglish curiosity-gap title (<55 chars, no trailing colon/dash, ending with #Shorts)",
+"hashtags": ["4-5 content-specific hashtags for THIS exact topic + #Shorts, e.g. #Shorts #Hanuman #Ramayana #SanatanDharma"],
+"youtube_category_id": "best YouTube categoryId string for this content: 27 (Education), 24 (Entertainment), 28 (Science & Tech), 22 (People & Blogs), or 25 (News)",
 "short_01_hook_hinglish": 0-2s scroll-stopping hook,
 "short_01_script_hinglish": {lo}-{hi} word Hinglish narration in Roman script (starts with short_01_hook_hinglish),
 "short_01_suspense_ending": "seamless loop closing line or open-loop twist in Hinglish",
+"character_bible": [
+  {{
+    "id": "char_1",
+    "name": "Character name",
+    "era_role": "e.g. 1950s scientist | Hindu deity | modern investor",
+    "appearance": "Locked hair, skin tone, eyewear, era-accurate outfit & colors (no anachronistic jewelry/cloaks)",
+    "signature_prop": "Main prop or none"
+  }}
+],
 {claims_spec}"scene_cues": [
   {{
     "overlay_text": "2-4 word title banner",
@@ -675,12 +773,42 @@ Return valid JSON with:
     "speaker": {speaker_field},
     "role": "hook" for the first cue, "reveal" for the cue that delivers the key fact, "cta" for the last cue, otherwise "build",
     "visual_prompt": "Cinematic physical scene, objects, lighting and characters ONLY",
-    "visual_type": "custom_svg" (preferred: write a custom topic-specific SVG below) or one of {"mythic_aura, divine_clash, svg_rath, svg_hanuman, svg_krishna_arjun" if category == "mythic" else "pulse_network, warning_shield, stat_counter, flow_diagram"},
-    "svg_markup": "When visual_type is custom_svg, a clean <svg viewBox='0 0 800 700' width='760' height='660'>...</svg> vector illustration/diagram specifically depicting this scene's topic in vibrant #F59E0B, #38BDF8, #10B981, #FFFFFF strokes on transparent background",
+    "shot_type": "character_medium" | "two_shot" | "object_closeup" | "split_reveal" (vary shot types across scenes; do not repeat centered torso every cut),
+    "choreography": "Who is in frame and their movement/interaction",
+    "interactive_label": "Optional short tracker pill e.g. CLUE 1/3, MYTH vs FACT, or empty string",
+    "template": "dynamic_vector",
+    "camera_motion": "push_in" | "parallax_pan_left" | "shake_zoom" | "slow_pull_out",
+    "scene_spec": {{
+      "environment": {{
+        "skyTop": "#hex", "skyBottom": "#hex",
+        "backdrop": "cosmic_mountains" | "fire_pillar" | "temple_courtyard" | "celestial_palace" | "ocean_waves" | "neural_grid" | "city_skyline" | "forest_night",
+        "lightingElement": "none" | "fire_pillar_left" | "sun_halo" | "lightning_bolt" | "moon_glow" | "divine_portal",
+        "particles": "none" | "embers" | "stars" | "lotus_petals" | "rain" | "data_nodes",
+        "focalObject": "none" | "lingam_of_fire" | "chakra_wheel" | "scales_of_karma" | "ancient_scroll" | "brain_network"
+      }},
+      "characters": [{{
+        "name": "Character name from character_bible",
+        "skinColor": "#hex", "outfitColor": "#hex", "accentColor": "#hex",
+        "crownType": "none" | "kirit_mukut" | "jata_crescent" | "three_tier_gold" | "sage_bun" | "halo_sun" | "helmet",
+        "hairStyle": "default" | "bun" | "short_parted" | "long_wavy" | "bald",
+        "glasses": false | true,
+        "headCount": 1 | 3 | 4,
+        "tilakType": "none" | "tripundra" | "urdhva_pundra" | "bindi" | "third_eye",
+        "facialHair": "none" | "white_beard" | "dark_beard" | "mustache",
+        "expression": "calm" | "angry" | "shocked" | "determined" | "smirk" | "wise",
+        "robeStyle": "modern_suit" | "royal_cloak" | "tiger_skin" | "sage_dhoti" | "armor",
+        "prop": "none" | "trishul" | "chakra" | "lotus" | "veena" | "bow" | "scroll" | "fire_orb" | "brain_glow" | "coin_stack",
+        "pose": "standing" | "floating" | "meditating" | "pointing" | "arms_raised",
+        "position": "center" | "left" | "right",
+        "isSpeaking": true | false
+      }}]
+    }},
+    "visual_type": "dynamic_vector" (preferred) or one of {"mythic_aura, divine_clash, svg_rath, svg_hanuman, svg_krishna_arjun" if category == "mythic" else "pulse_network, warning_shield, stat_counter, flow_diagram"},
+    "svg_markup": "Optional fallback SVG only if visual_type is custom_svg",
     "narration_cue": "Exact sentence(s) from short_01_script_hinglish for this cut, Roman script",
     "tts_text": "The SAME sentence(s) for the voice engine in 100% Devanagari script: write every Hindi word in Devanagari AND transliterate English words, names, and acronyms phonetically into Devanagari (e.g. 'G20' -> 'जी ट्वेंटी', 'control' -> 'कंट्रोल', 'AI' -> 'एआई') so the Hindi voice never glitches on Latin letters."
   }}
-] (7 to 8 scene cues that together cover the whole script, in order)
+] (8 to 14 scene cues that together cover the complete story in order—take as many cues as needed to narrate the full story cleanly)
 """
 
     def build_transformative_package(
@@ -696,7 +824,7 @@ Return valid JSON with:
         """
         title = topic_data.get("title", "")
         category = topic_data.get("category", "technology")
-        source_context = (topic_data.get("source_context") or "").strip()
+        source_context = (topic_data.get("source_context") or "").strip()[:3500]
         if not title:
             raise ValueError("Cannot formulate script: topic title is empty.")
         if not source_context and not allow_ungrounded:
@@ -819,7 +947,93 @@ Return valid JSON with:
                 tts_text=tts_text,
                 visual_type=str(cue.get("visual_type") or "").strip(),
                 svg_markup=str(cue.get("svg_markup") or "").strip(),
+                template=str(cue.get("template") or "").strip(),
+                camera_motion=str(cue.get("camera_motion") or "").strip(),
+                shot_type=str(cue.get("shot_type") or "").strip(),
+                choreography=str(cue.get("choreography") or "").strip(),
+                interactive_label=str(cue.get("interactive_label") or "").strip(),
+                scene_spec=cue.get("scene_spec") if isinstance(cue.get("scene_spec"), dict) else None,
             )))
+        # Prevent empty placeholder scenes, off-theme backdrops, and consecutive identical backgrounds
+        _palette_cycles = {
+            "mythic": [
+                ("temple_courtyard", "#7C2D12", "#F59E0B"),
+                ("cosmic_mountains", "#0F172A", "#4C1D95"),
+                ("celestial_palace", "#1E1B4B", "#0284C7"),
+                ("fire_pillar", "#450A0A", "#EA580C"),
+            ],
+            "mystery": [
+                ("forest_night", "#020617", "#1E293B"),
+                ("cosmic_mountains", "#0F172A", "#312E81"),
+                ("ocean_waves", "#082F49", "#0E7490"),
+            ],
+            "default": [
+                ("neural_grid", "#020617", "#1E3A8A"),
+                ("city_skyline", "#0F172A", "#334155"),
+                ("cosmic_mountains", "#111827", "#4C1D95"),
+            ],
+        }
+        cycle = _palette_cycles.get(category, _palette_cycles["default"])
+        prev_bg_key = None
+        for idx_bg, card in enumerate(shot_cards):
+            spec = card.get("scene_spec")
+            if not isinstance(spec, dict):
+                continue
+            env_spec = spec.get("environment")
+            if not isinstance(env_spec, dict):
+                continue
+            if category != "mythic" and env_spec.get("backdrop") in ("temple_courtyard", "celestial_palace"):
+                env_spec["backdrop"] = "city_skyline" if category in ("finance", "technology") else "forest_night"
+            bg_key = (env_spec.get("backdrop"), env_spec.get("skyTop"))
+            if bg_key == prev_bg_key:
+                b_drop, s_top, s_bot = cycle[idx_bg % len(cycle)]
+                env_spec["backdrop"] = b_drop
+                env_spec["skyTop"] = s_top
+                env_spec["skyBottom"] = s_bot
+            prev_bg_key = (env_spec.get("backdrop"), env_spec.get("skyTop"))
+
+        cast_pool = [
+            ch
+            for card in shot_cards
+            for ch in ((card.get("scene_spec") or {}).get("characters") or [])
+            if isinstance(ch, dict) and ch.get("name")
+        ]
+        if cast_pool:
+            for idx_c, card in enumerate(shot_cards):
+                spec = card.get("scene_spec")
+                if not isinstance(spec, dict):
+                    continue
+                env_spec = spec.get("environment") or {}
+                focal = str(env_spec.get("focalObject") or "none").lower()
+                if not spec.get("characters") and focal in ("none", ""):
+                    chosen_ch = dict(cast_pool[idx_c % len(cast_pool)])
+                    chosen_ch["position"] = "center"
+                    chosen_ch["isSpeaking"] = True
+                    spec["characters"] = [chosen_ch]
+                    if card.get("shot_type") == "object_closeup":
+                        card["shot_type"] = "character_medium"
+
+        # Dedupe twin-clone characters inside the same scene (same outfit + skin + crown)
+        _distinct_outfits = ["#1D4ED8", "#047857", "#6D28D9", "#B45309", "#0F766E", "#BE185D"]
+        _distinct_accents = ["#FDE047", "#38BDF8", "#F97316", "#A3E635", "#F472B6"]
+        for card in shot_cards:
+            chars = ((card.get("scene_spec") or {}).get("characters") or [])
+            if len(chars) < 2:
+                continue
+            seen_looks = set()
+            for ci, ch in enumerate(chars):
+                if not isinstance(ch, dict):
+                    continue
+                look = (str(ch.get("outfitColor", "")).lower(), str(ch.get("skinColor", "")).lower(), str(ch.get("crownType", "")).lower())
+                if look in seen_looks:
+                    ch["outfitColor"] = _distinct_outfits[ci % len(_distinct_outfits)]
+                    ch["accentColor"] = _distinct_accents[ci % len(_distinct_accents)]
+                    if ch.get("crownType") == "kirit_mukut":
+                        ch["crownType"] = "three_tier_gold" if ci % 2 == 1 else "sage_bun"
+                    if ch.get("prop") == chars[0].get("prop"):
+                        ch["prop"] = "bow" if ci % 2 == 1 else "chakra"
+                seen_looks.add((str(ch.get("outfitColor", "")).lower(), str(ch.get("skinColor", "")).lower(), str(ch.get("crownType", "")).lower()))
+
         # Exactly one hook (first) and one cta (last); the LLM sometimes labels several.
         if shot_cards:
             for card in shot_cards[1:]:
@@ -860,9 +1074,13 @@ Return valid JSON with:
 
         long_title = live_data.get("long_form_title") or title
         long_body = str(live_data.get("long_form_summary_hinglish") or "").strip()
-        short_title = live_data.get("short_01_title") or f"{title[:45]} #Shorts"
+        short_title = _clean_short_title(str(live_data.get("short_01_title") or ""), title)
         short_hook = live_data.get("short_01_hook_hinglish") or shot_cards[0]["narration_cue"]
         suspense = live_data.get("short_01_suspense_ending") or "Aapka kya opinion hai? Comment mein batao!"
+        raw_hashtags = live_data.get("hashtags") if isinstance(live_data.get("hashtags"), list) else []
+        yt_cat_id = str(live_data.get("youtube_category_id") or "").strip()
+        if yt_cat_id not in {"22", "24", "25", "27", "28"}:
+            yt_cat_id = ""
 
         affiliates = load_affiliate_links(category)
 
@@ -886,7 +1104,10 @@ Return valid JSON with:
                 suspense_ending_hinglish=suspense,
                 narration_script_hinglish=short_script,
                 word_count=len(short_script.split()),
+                character_bible=live_data.get("character_bible") if isinstance(live_data.get("character_bible"), list) else [],
                 shot_cards=shot_cards,
+                hashtags=raw_hashtags,
+                youtube_category_id=yt_cat_id,
             ))
         ]
 
@@ -902,7 +1123,9 @@ Return valid JSON with:
             long_form_16x9=long_form,
             shorts_9x16_variants=shorts,
             affiliate_links=affiliates,
-            short_description=build_short_description(short_hook, category, bool(affiliates), series),
+            short_description=build_short_description(
+                short_hook, category, bool(affiliates), series, custom_hashtags=raw_hashtags
+            ),
             top_comment=top_comment,
             grounded=bool(source_context),
             series_id=(series or {}).get("id", ""),

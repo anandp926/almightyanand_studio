@@ -138,6 +138,7 @@ def _publish_item(
         top_comment=item.get("top_comment") or "",
         slot_label=slot_label,
         publish_at=publish_at,
+        category_id=item.get("youtube_category_id") or (item.get("script_data") or {}).get("youtube_category_id") or None,
     )
     went_live_at = publish_at if rec.scheduled_for else datetime.now(timezone.utc)
     (memory or MemoryStore()).record_published_video(
@@ -177,15 +178,8 @@ def execute_production_cycle(
     active_style = _get_active_style(memory)
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    if prefer_category is None and not override_topic:
-        pillars = list(dict.fromkeys(s["pillar"] for s in load_series() if s.get("pillar"))) or [
-            "finance", "technology", "mythic"
-        ]
-        rotation_idx = memory.get_published_count() + len(_load_queue())
-        prefer_category = pillars[rotation_idx % len(pillars)]
-
     log.info("=" * 70)
-    log.info(f"👑 PRODUCTION CYCLE | Style: {active_style} | Preferred pillar: {prefer_category or 'any'}")
+    log.info(f"👑 PRODUCTION CYCLE | Style: {active_style} | Topic selection: {prefer_category or 'LLM + channel-performance'}")
     log.info("=" * 70)
 
     # 1–2. Fresh topic with source text, and a script that passes the fact-check
@@ -239,6 +233,7 @@ def execute_production_cycle(
         "video_path": str(render_path),
         "title": short_data.get("title", f"{candidate.title[:60]} #Shorts"),
         "description": script_pkg.short_description,
+        "youtube_category_id": short_data.get("youtube_category_id", ""),
         "top_comment": script_pkg.top_comment,
         "script_data": short_data,          # kept so a creator take can be added and the Short re-rendered
         "creator_take": "",
@@ -371,11 +366,8 @@ def _description_with_take(description: str, take: str) -> str:
 
 
 def _batch_pillars(count: int) -> List[Optional[str]]:
-    """Pillar to prefer for each Short of the batch: the series list, repeated."""
-    pillars = [s["pillar"] for s in load_series()]
-    if not pillars:
-        return [None] * count
-    return [pillars[i % len(pillars)] for i in range(count)]
+    """Let TrendScout's performance-aware LLM pick the best topic for each slot (no blind rotation)."""
+    return [None] * count
 
 
 def run_morning_batch(count: Optional[int] = None):

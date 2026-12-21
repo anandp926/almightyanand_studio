@@ -556,16 +556,43 @@ class EditorFFmpeg:
                 roles = ["build"] * len(shot_cards)
             log.info(f"⏱ Video duration: {target_duration}s (voice {track.duration:.2f}s + {TAIL_SECONDS}s)")
 
-            # 2. Images (new seeds on every QA attempt)
-            scene_images = self.dispatcher.dispatch_media(shot_cards, production_id, seed_salt=attempt - 1)
+            # 2. Images (use pre-supplied media_path, else MediaDispatcher; vector_motion falls back to SVG templates if providers fail)
+            use_remotion = env("RENDER_ENGINE", "ffmpeg").lower() == "remotion"
+            from agents.media_dispatcher import active_visual_style
+            explicit_vector = (
+                env("RENDER_STYLE", "").lower() == "vector_motion"
+                or active_visual_style()[0] == "vector_motion"
+            )
+            is_vector_motion = use_remotion and explicit_vector
             scenes_dir = tmp_dir / "scenes"
+            scenes_dir.mkdir(parents=True, exist_ok=True)
+            if is_vector_motion:
+                log.info("🎨 Vector motion mode active — skipping raster image generation; using dynamic_vector scene_specs.")
+                scene_images = []
+            elif all(c.get("media_path") and Path(c["media_path"]).exists() for c in shot_cards):
+                from PIL import Image, ImageOps
+                scene_images = []
+                for idx, c in enumerate(shot_cards, 1):
+                    dst = scenes_dir / f"shot_{idx:02d}.jpg"
+                    im = ImageOps.fit(Image.open(c["media_path"]).convert("RGB"), (1080, 1920), centering=(0.5, 0.35))
+                    im.save(dst, quality=92)
+                    scene_images.append(dst)
+            else:
+                try:
+                    scene_images = self.dispatcher.dispatch_media(shot_cards, production_id, seed_salt=attempt - 1)
+                except Exception as media_err:
+                    if not use_remotion:
+                        raise
+                    log.warning(f"⚠️ MediaDispatcher unavailable ({media_err}); falling back to vector_motion SVG templates")
+                    scene_images = []
+                    is_vector_motion = True
 
             # 3. Composite, host, music, render
             playbook = load_playbook()
             pillar = playbook.get("pillars", {}).get(category, {})
             bgm_path = audio_design.pick_bgm(category, production_id, playbook)
             host_track = None
-            if env("RENDER_ENGINE", "ffmpeg").lower() == "remotion":
+            if use_remotion:
                 from agents.remotion_renderer import render_with_remotion
                 render_with_remotion(
                     {**script_data, "shot_cards": shot_cards},
@@ -573,6 +600,14 @@ class EditorFFmpeg:
                     target_mp4,
                     production_id=production_id,
                 )
+                if is_vector_motion and not scene_images and target_mp4.exists():
+                    step = max(0.5, target_duration / 6.5)
+                    for kf_i in range(6):
+                        kf_t = min(max(0.2, (kf_i + 0.5) * step), max(0.2, target_duration - 0.2))
+                        subprocess.run(
+                            [self.ffmpeg, "-y", "-ss", f"{kf_t:.2f}", "-i", str(target_mp4), "-frames:v", "1", "-q:v", "2", str(scenes_dir / f"scene_{kf_i+1:02d}.jpg")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+                        )
             else:
                 frame_entries = self.build_scene_frames(shot_cards, scene_images, tmp_dir, durations)
                 host_track = host_module.build_host_track(

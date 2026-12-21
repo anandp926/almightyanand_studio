@@ -112,6 +112,7 @@ class MemoryStore:
                 "drop_zone": "TEXT",
                 "format": "TEXT",
                 "has_creator_take": "INTEGER DEFAULT 0",
+                "likes": "INTEGER DEFAULT 0",
             })
             conn.commit()
 
@@ -340,17 +341,79 @@ class MemoryStore:
             ).fetchall()
         return [dict(r) for r in rows]
 
-    def update_video_metrics(self, video_id: str, views: int, watch_minutes: float, avd_percent: float):
+    def update_video_metrics(
+        self,
+        video_id: str,
+        views: int,
+        watch_minutes: float,
+        avd_percent: Optional[float],
+        likes: Optional[int] = None,
+    ):
         with self._get_connection() as conn:
-            conn.execute(
-                """
-                UPDATE published_videos
-                SET views = ?, watch_minutes = ?, avd_percent = ?, last_checked = ?
-                WHERE video_id = ?
-                """,
-                (views, watch_minutes, avd_percent, datetime.now(timezone.utc).isoformat(), video_id),
-            )
+            if likes is not None:
+                conn.execute(
+                    """
+                    UPDATE published_videos
+                    SET views = ?, watch_minutes = ?, avd_percent = ?, likes = ?, last_checked = ?
+                    WHERE video_id = ?
+                    """,
+                    (views, watch_minutes, avd_percent, likes, datetime.now(timezone.utc).isoformat(), video_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE published_videos
+                    SET views = ?, watch_minutes = ?, avd_percent = ?, last_checked = ?
+                    WHERE video_id = ?
+                    """,
+                    (views, watch_minutes, avd_percent, datetime.now(timezone.utc).isoformat(), video_id),
+                )
             conn.commit()
+
+    def get_channel_performance_summary(self, limit: int = 5) -> dict:
+        """
+        Summarizes measured channel performance (top videos, underperforming videos,
+        and per-pillar averages) so TrendScout & Orchestrator can learn from real views.
+        """
+        with self._get_connection() as conn:
+            top_rows = conn.execute(
+                """
+                SELECT title, category, series, views, COALESCE(likes, 0) AS likes, avd_percent
+                FROM published_videos
+                WHERE last_checked IS NOT NULL
+                ORDER BY views DESC, likes DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            low_rows = conn.execute(
+                """
+                SELECT title, category, series, views, COALESCE(likes, 0) AS likes, avd_percent
+                FROM published_videos
+                WHERE last_checked IS NOT NULL
+                ORDER BY views ASC, likes ASC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            pillar_rows = conn.execute(
+                """
+                SELECT COALESCE(NULLIF(category, ''), 'unknown') AS category,
+                       COUNT(*) AS videos,
+                       SUM(views) AS total_views,
+                       ROUND(AVG(views), 1) AS avg_views,
+                       SUM(COALESCE(likes, 0)) AS total_likes
+                FROM published_videos
+                WHERE last_checked IS NOT NULL
+                GROUP BY 1
+                ORDER BY avg_views DESC, total_likes DESC
+                """,
+            ).fetchall()
+        return {
+            "top_videos": [dict(r) for r in top_rows],
+            "low_videos": [dict(r) for r in low_rows],
+            "pillar_stats": [dict(r) for r in pillar_rows],
+        }
 
     def mark_playbook_applied(self, video_ids: List[str]):
         if not video_ids:

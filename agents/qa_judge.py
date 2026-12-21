@@ -43,7 +43,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("qa_judge")
 
-VISION_KEYS = ("no_watermarks", "visuals_match_topic", "no_blank_wireframes", "captions_clean")
+VISION_KEYS = ("no_watermarks", "visuals_match_topic", "no_blank_wireframes", "captions_clean", "visual_craft_ok")
 
 
 @dataclass
@@ -63,6 +63,7 @@ class QAJudgeReport:
     checks: Dict[str, bool]
     score: float
     notes: List[str]
+    visual_craft_ok: bool = True
     audited_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -145,13 +146,14 @@ class QAJudge:
             f"You are a strict YouTube Shorts QA Judge. The video topic is: '{topic}'. "
             "Inspect these 4 keyframes (10%, 35%, 65%, 90%) and return ONLY valid JSON:\n"
             '{"no_watermarks": bool, "visuals_match_topic": bool, "no_blank_wireframes": bool, '
-            '"captions_clean": bool, "failures": [string]}\n'
+            '"captions_clean": bool, "visual_craft_ok": bool, "failures": [string]}\n'
             "Rules:\n"
             "- If you cannot see 4 images, set every field to false and say so in failures.\n"
             "- no_watermarks: FALSE if any frame shows alamy, Adobe Stock, dreamstime, shutterstock, getty, pollinations.ai, or foreign posters.\n"
             "- visuals_match_topic: FALSE if visuals are unrelated to the topic (e.g. random nature/food/animals for a tech video).\n"
             "- no_blank_wireframes: FALSE if any frame is an empty grid/wireframe box or solid dark placeholder.\n"
-            "- captions_clean: FALSE if subtitles overlap faces/headers, clip off-screen, or contain □ tofu boxes."
+            "- captions_clean: FALSE if subtitles overlap faces/headers, clip off-screen, or contain □ tofu boxes.\n"
+            "- visual_craft_ok: FALSE if characters are ungrounded floating mid-torso rectangles, wear anachronistic/wrong-era outfits/jewelry (e.g. royal gold earrings/capes on modern scientists), appear as identical twin clones in the same frame, or repeat the exact same background color/layout across all 4 frames."
         )
 
     def _vision_via_gemini(self, keyframes: List[Path], rubric: str) -> dict:
@@ -298,6 +300,7 @@ class QAJudge:
             visuals_match_topic=checks["visuals_match_topic"],
             no_blank_wireframes=checks["no_blank_wireframes"],
             captions_clean=checks["captions_clean"],
+            visual_craft_ok=checks["visual_craft_ok"],
             keyframes_evaluated=[str(k) for k in keyframes],
             checks=checks,
             score=score,

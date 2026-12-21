@@ -108,7 +108,7 @@ def test_published_video_is_recorded_for_per_video_analytics(queue, monkeypatch)
     video.write_bytes(b"x")
     seen = {}
 
-    def fake_publish(self, video_path, title, description, top_comment="", tags=None, slot_label="", publish_at=None):
+    def fake_publish(self, video_path, title, description, top_comment="", tags=None, slot_label="", publish_at=None, category_id=None):
         seen.update(top_comment=top_comment, description=description)
         return PublishRecord("YouTube Shorts (9:16)", "Almighty Anand", title, "PUBLISHED", slot_label, 0, True,
                              "https://youtube.com/shorts/vid123", "vid123")
@@ -140,7 +140,7 @@ def test_batch_size_matches_publish_slots_and_stops_when_nothing_is_groundable(q
     calls.clear()
     monkeypatch.setattr(orchestrator, "execute_production_cycle", lambda publish_immediately=False, prefer_category=None: calls.append(prefer_category))
     orchestrator.run_morning_batch()
-    assert calls == ["technology"] * 3          # every Short stays on the channel's pillar
+    assert calls == [None] * 3                  # TrendScout's performance-aware curator picks each slot
 
     calls.clear()
     monkeypatch.delenv("SHORTS_PER_DAY")
@@ -173,7 +173,7 @@ def test_prune_keeps_queued_and_recent_renders(queue, monkeypatch):
 def _fake_publisher(monkeypatch, seen):
     from agents.publisher import PublishRecord, Publisher
 
-    def fake_publish(self, video_path, title, description, top_comment="", tags=None, slot_label="", publish_at=None):
+    def fake_publish(self, video_path, title, description, top_comment="", tags=None, slot_label="", publish_at=None, category_id=None):
         scheduled = publish_at is not None and self.privacy_status == "public"
         seen.append({"title": title, "publish_at": publish_at, "privacy": self.privacy_status, "scheduled": scheduled})
         stamp = publish_at.strftime("%Y-%m-%dT%H:%M:%S.000Z") if scheduled else ""

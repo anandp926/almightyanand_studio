@@ -23,6 +23,7 @@ import argparse
 import json
 import logging
 import re
+import subprocess
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, asdict
@@ -101,6 +102,16 @@ def load_topics_config(path: Path = TOPICS_CONFIG_PATH) -> Tuple[dict, List[Tupl
 
 
 PILLAR_KEYWORDS, DIRECT_FEEDS, GOOGLE_NEWS_QUERIES, B2B_BLOCKLIST = load_topics_config()
+
+# Deterministic Shorts priority bias so story/curiosity pillars always outrank
+# routine banking/finance headlines even when the LLM curator is skipped.
+PILLAR_PRIORITY_BOOST = {
+    "mythic": 0.8,
+    "mystery": 0.6,
+    "psychology": 0.5,
+    "technology": 0.0,
+    "finance": -0.6,
+}
 
 
 # Filter out corporate PR fluff, executive interviews, and sponsored articles
@@ -276,9 +287,22 @@ class TrendScout:
 
     @staticmethod
     def _http_get(url: str, timeout: int = 8) -> bytes:
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read()
+        """Fetch URL via curl (Happy Eyeballs + strict wall-clock timeout), falling back to urllib."""
+        try:
+            proc = subprocess.run(
+                ["curl", "-fsSL", "--max-time", str(timeout), "-A", USER_AGENT, url],
+                capture_output=True,
+                check=True,
+                timeout=timeout + 2,
+            )
+            return proc.stdout
+        except FileNotFoundError:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except subprocess.CalledProcessError as e:
+            err = (e.stderr or b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"curl failed for {url}: {err or e}") from e
 
     def _candidate_from_item(
         self,
@@ -307,6 +331,9 @@ class TrendScout:
         if self.pillars is not None and cat not in self.pillars:
             return None
 
+        base_virality = virality if virality is not None else recency_score(hours)
+        boosted_virality = round(max(0.0, min(10.0, base_virality + PILLAR_PRIORITY_BOOST.get(cat, 0.0))), 2)
+
         cand = TopicCandidate(
             title=title,
             source=source,
@@ -315,7 +342,7 @@ class TrendScout:
             summary=summary or "",
             direct_link=direct_link,
             published=published or "",
-            virality_score=virality if virality is not None else recency_score(hours),
+            virality_score=boosted_virality,
             feasibility_score=8.5,
             channel_fit_score=fit_score,
             metadata=metadata or {},
@@ -417,7 +444,7 @@ class TrendScout:
                 candidates.append(cand)
         return candidates
 
-    def fetch_wikipedia_topics(self, max_fetch: int = 3) -> List[TopicCandidate]:
+    def fetch_wikipedia_topics(self, max_fetch: int = 6) -> List[TopicCandidate]:
         """Fetch evergreen Mythology/History topics from Wikipedia REST summary API."""
         try:
             data = json.loads(TOPICS_CONFIG_PATH.read_text(encoding="utf-8"))
@@ -496,8 +523,151 @@ class TrendScout:
             )
 
         fresh.sort(key=lambda c: (c.direct_link, c.composite_score), reverse=True)
+        fresh = self._llm_curate_candidates(fresh)
         log.info(f"🎯 {len(fresh)} fresh candidates. Top: '{fresh[0].title}' ({fresh[0].composite_score}/10, {fresh[0].source})")
         return fresh[:limit] if limit else fresh
+
+    def _format_channel_performance_context(self) -> str:
+        """Build a concise summary of what actually gets views/likes on this channel."""
+        try:
+            perf = self.memory.get_channel_performance_summary(limit=5)
+        except Exception:
+            return ""
+        top = perf.get("top_videos") or []
+        low = perf.get("low_videos") or []
+        pillars = perf.get("pillar_stats") or []
+        if not top and not pillars:
+            return ""
+
+        lines = ["ACTUAL CHANNEL PERFORMANCE DATA (prioritize topics like the winners, reject topics like the flops):"]
+        if pillars:
+            p_str = ", ".join(
+                f"{p['category']}: avg {p['avg_views']} views ({p['videos']} vids, {p['total_likes']} likes)"
+                for p in pillars
+            )
+            lines.append(f"- Pillar averages: {p_str}")
+        if top:
+            lines.append("- Top winners on this channel:")
+            for v in top[:4]:
+                lines.append(f"  * '{v['title']}' [{v['category']}] -> {v['views']} views, {v['likes']} likes")
+        if low:
+            flops = [v for v in low if v["views"] < 100][:4]
+            if flops:
+                lines.append("- Flops on this channel (DO NOT pick similar topics):")
+                for v in flops:
+                    lines.append(f"  * '{v['title']}' [{v['category']}] -> {v['views']} views")
+        return "\n".join(lines) + "\n\n"
+
+    def _llm_curate_candidates(self, candidates: List[TopicCandidate], top_n: int = 30) -> List[TopicCandidate]:
+        """Use the LLM to score candidates using real channel performance + Indian Shorts virality."""
+        pool = candidates[:top_n]
+        if not pool:
+            return candidates
+
+        items_text = "\n".join(
+            f"{i}. [{c.category} | {c.source}] {c.title}"
+            for i, c in enumerate(pool)
+        )
+        channel_ctx = self._format_channel_performance_context()
+        prompt = (
+            "You are the Chief Content Strategist for the 'Almighty Anand' Hindi/Hinglish YouTube Shorts channel "
+            "(primary audience: 25-44 year olds in India, Pakistan, and Nepal — 81% of viewers).\n\n"
+            f"{channel_ctx}"
+            "Score each candidate 0-10 for THIS audience's Shorts binge & subscribe potential:\n"
+            "- 8-10: Indian mythology & temple mysteries (e.g. Jagannath, Hanuman, Karna, Kailasa, Konark), "
+            "chilling Indian unsolved mysteries (e.g. Roopkund, Lonar Lake, Bhangarh, Rani ki Vav), "
+            "or practical daily-life human/sleep/mind habits that directly affect 25-44 year olds.\n"
+            "- 0-4 (REJECT): Corporate banking/cyber-incident/regulatory news (e.g. bank breaches, BSE/NSE filings, RBI/tax policy), "
+            "abstract Western medical/lab studies (e.g. AI speech clock, mouse models, cancer studies), Western AI/quantum/corporate news, "
+            "or niche foreign archaeology.\n\n"
+            f"Candidates:\n{items_text}\n\n"
+            'Return ONLY valid JSON: {"scores": [{"index": 0, "viral_score": 8.5, "reason": "short reason"}]}'
+        )
+
+        raw_json = self._call_curator_llm(prompt)
+        if not raw_json or not isinstance(raw_json.get("scores"), list):
+            return candidates
+
+        score_map = {}
+        for row in raw_json["scores"]:
+            try:
+                idx = int(row["index"])
+                vs = max(0.0, min(10.0, float(row["viral_score"])))
+                score_map[idx] = (vs, str(row.get("reason") or ""))
+            except (KeyError, TypeError, ValueError):
+                continue
+
+        if not score_map:
+            return candidates
+
+        kept: List[TopicCandidate] = []
+        for i, cand in enumerate(pool):
+            if i in score_map:
+                vs, reason = score_map[i]
+                cand.virality_score = vs
+                cand.compute_composite()
+                if reason:
+                    cand.metadata["llm_viral_reason"] = reason
+                if vs >= 6.0:
+                    kept.append(cand)
+                else:
+                    log.info(f"🚫 LLM rejected low-viral topic ({vs}/10): '{cand.title}' — {reason}")
+            else:
+                kept.append(cand)
+
+        if not kept:
+            kept = list(pool)
+
+        kept.sort(key=lambda c: (c.direct_link, c.virality_score, c.composite_score), reverse=True)
+        return kept
+
+    @staticmethod
+    def _call_curator_llm(prompt: str) -> Optional[dict]:
+        """Lightweight JSON LLM call for topic curation (Groq -> Gemini)."""
+        groq_key = env("GROQ_API_KEY")
+        if groq_key:
+            for groq_model in dict.fromkeys([env("GROQ_MODEL", "openai/gpt-oss-120b"), "openai/gpt-oss-20b"]):
+                try:
+                    payload = json.dumps({
+                        "model": groq_model,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 0.2,
+                        "response_format": {"type": "json_object"},
+                    }).encode("utf-8")
+                    req = urllib.request.Request(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        data=payload,
+                        headers={
+                            "Authorization": f"Bearer {groq_key}",
+                            "Content-Type": "application/json",
+                            "User-Agent": "AlmightyAnandStudio/2.0",
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=20) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    return json.loads(data["choices"][0]["message"]["content"])
+                except Exception as e:
+                    log.warning(f"LLM topic curator (Groq {groq_model}) skipped: {e}")
+
+        gemini_key = env("GEMINI_API_KEY") or env("GOOGLE_API_KEY")
+        if gemini_key:
+            model = env("GEMINI_SCRIPT_MODEL", "gemini-flash-latest")
+            try:
+                payload = json.dumps({
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}",
+                    data=payload,
+                    headers={"Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                return json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+            except Exception as e:
+                log.warning(f"LLM topic curator (Gemini) skipped: {e}")
+        return None
 
     def discover_live_candidate(self) -> TopicCandidate:
         """Best single candidate. Raises NoFreshTopicError when there is none."""

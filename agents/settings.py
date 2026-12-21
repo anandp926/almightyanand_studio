@@ -9,6 +9,7 @@ An empty environment value counts as unset, because docker-compose passes
 
 import os
 import shutil
+import socket
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Optional
@@ -57,6 +58,25 @@ def env(name: str, default: Optional[str] = None) -> Optional[str]:
         return value
     value = _dotenv().get(name)
     return value if value else default
+
+
+def _install_ipv4_first() -> None:
+    """Sort IPv4 (AF_INET) results before IPv6 so broken IPv6 routes don't stall urllib/requests."""
+    orig = socket.getaddrinfo
+    if getattr(orig, "_ipv4_first", False):
+        return
+
+    def _getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+        res = orig(host, port, family, type, proto, flags)
+        if family == 0:
+            res.sort(key=lambda item: 0 if item[0] == socket.AF_INET else 1)
+        return res
+
+    _getaddrinfo._ipv4_first = True  # type: ignore[attr-defined]
+    socket.getaddrinfo = _getaddrinfo
+
+
+_install_ipv4_first()
 
 
 def env_bool(name: str, default: bool = False) -> bool:

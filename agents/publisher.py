@@ -83,6 +83,7 @@ class Publisher:
         tags: Optional[List[str]] = None,
         slot_label: str = "Live Slot",
         publish_at: Optional[datetime] = None,
+        category_id: Optional[str] = None,
     ) -> PublishRecord:
         if self.dry_run:
             return self.publish_dry_run()
@@ -119,7 +120,7 @@ class Publisher:
                 "title": safe_title,
                 "description": description,
                 "tags": video_tags,
-                "categoryId": "28",  # Science & Technology
+                "categoryId": (category_id or "27").strip() or "27",
                 "defaultLanguage": "hi",
             },
             "status": status,

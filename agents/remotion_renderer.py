@@ -19,6 +19,7 @@ from typing import List, Optional
 from agents import audio_design
 from agents.caption_sync import align_cues_with_whisper, extract_word_timings
 from agents.editor_ffmpeg import EditorFFmpeg, plan_scene_durations
+from agents.media_dispatcher import active_visual_style
 from agents.playbook import load_playbook
 from agents.settings import STUDIO_ROOT, env, ffmpeg_bin
 from agents.studio_config import load_studio_config
@@ -94,7 +95,14 @@ def render_with_remotion(
     """Render a full 9:16 Short via Remotion from script_data + media_paths."""
     handle = handle or load_studio_config().get("handle", "@almightyanand")
     cards = script_data.get("shot_cards") or []
-    if not cards or len(media_paths) != len(cards):
+    vector_templates = {"mythology_parallax", "mind_isometric", "dynamic_vector", "llm_vector"}
+    active_style_name, _ = active_visual_style()
+    use_vector_motion = (
+        env("RENDER_STYLE", "").lower() == "vector_motion"
+        or active_style_name == "vector_motion"
+        or not media_paths
+    )
+    if not cards or (not use_vector_motion and len(media_paths) != len(cards)):
         raise ValueError(f"Expected {len(cards)} media paths, got {len(media_paths)}")
 
     pb = load_playbook()
@@ -116,7 +124,7 @@ def render_with_remotion(
                 category=category,
             )
         )
-        total_duration = vt.duration + 0.5
+        total_duration = vt.duration + 0.8
         seg_durations = plan_scene_durations(vt.speech_durations, len(cards), total_duration)
         roles = [c.get("role", "build") for c in cards]
 
@@ -140,27 +148,32 @@ def render_with_remotion(
             pb,
         )
 
-        # Use CodeMotionShort when visualType/visual_type is present or RENDER_STYLE=code_motion
+        # Select composition: VectorMotionShort > CodeMotionShort > ViralShort
         tech_svg = {"pulse_network", "warning_shield", "stat_counter", "flow_diagram", "custom_svg"}
         mythic_svg = {"mythic_aura", "divine_clash", "svg_rath", "svg_hanuman", "svg_krishna_arjun", "custom_svg"}
         valid_svg_types = mythic_svg if category == "mythic" else tech_svg
         use_code_motion = (
-            env("RENDER_STYLE", "").lower() == "code_motion"
-            or any((c.get("visualType") or c.get("visual_type")) in valid_svg_types or c.get("svg_markup") for c in cards)
+            not use_vector_motion
+            and (
+                env("RENDER_STYLE", "").lower() == "code_motion"
+                or any((c.get("visualType") or c.get("visual_type")) in valid_svg_types or c.get("svg_markup") for c in cards)
+            )
         )
-        composition_id = "CodeMotionShort" if use_code_motion else "ViralShort"
+        composition_id = "VectorMotionShort" if use_vector_motion else ("CodeMotionShort" if use_code_motion else "ViralShort")
         default_svg = {
             "hook": "warning_shield" if category == "finance" else "mythic_aura" if category == "mythic" else "pulse_network",
             "build": "flow_diagram",
             "reveal": "divine_clash" if category == "mythic" else "stat_counter",
             "cta": "mythic_aura" if category == "mythic" else "pulse_network",
         }
+        default_vector_tpl = "mythology_parallax" if category in ("mythic", "mythology") else "mind_isometric"
 
         # Build Remotion scene props & copy media into public/job_id/
         scenes_props = []
         total_frames = math.ceil(total_duration * FPS)
         frames_used = 0
-        for i, (card, src_media, dur) in enumerate(zip(cards, media_paths, seg_durations)):
+        padded_media = list(media_paths) if len(media_paths) == len(cards) else [None] * len(cards)
+        for i, (card, src_media, dur) in enumerate(zip(cards, padded_media, seg_durations)):
             if i == len(cards) - 1:
                 frames = max(1, total_frames - frames_used)
             else:
@@ -181,7 +194,58 @@ def render_with_remotion(
                     "text": c_text,
                 })
 
-            if use_code_motion:
+            if use_vector_motion:
+                role = card.get("role", "build")
+                tpl = card.get("template") or card.get("visualType") or card.get("visual_type") or default_vector_tpl
+                if tpl not in vector_templates:
+                    tpl = default_vector_tpl
+                scene_prop = {
+                    "durationInFrames": frames,
+                    "role": role,
+                    "template": tpl,
+                    "badgeText": str(card.get("badge_text", role)).upper(),
+                    "overlayText": str(card.get("overlay_text", "")),
+                    "sfx": card.get("sfx") or ("hit" if role == "reveal" else "whoosh"),
+                    "captionChunks": chunks,
+                }
+                if tpl not in ("dynamic_vector", "llm_vector") and not (card.get("scene_spec") or card.get("sceneSpec") or card.get("llm_spec") or card.get("llmSpec")) and src_media is not None and Path(src_media).exists():
+                    dst_name = f"scene_{i+1:02d}{src_media.suffix.lower()}"
+                    shutil.copy2(src_media, job_public / dst_name)
+                    scene_prop["bgMediaSrc"] = f"{production_id}/{dst_name}"
+                    scene_prop["isVideo"] = src_media.suffix.lower() in VIDEO_EXTS
+                if "badge_text" in card and "overlay_text" in card and "upperBadge" not in card:
+                    scene_prop["upperBadge"] = {
+                        "label": str(card["badge_text"]).upper(),
+                        "stat": str(card["overlay_text"]).upper(),
+                    }
+                for opt_src, opt_dst in (
+                    ("keyword_pop", "keywordPop"),
+                    ("keywordPop", "keywordPop"),
+                    ("stat_value", "statValue"),
+                    ("statValue", "statValue"),
+                    ("stat_label", "statLabel"),
+                    ("statLabel", "statLabel"),
+                    ("stat_suffix", "statSuffix"),
+                    ("statSuffix", "statSuffix"),
+                    ("node_labels", "nodeLabels"),
+                    ("nodeLabels", "nodeLabels"),
+                    ("motif_tag", "motifTag"),
+                    ("motifTag", "motifTag"),
+                    ("camera_motion", "cameraMotion"),
+                    ("cameraMotion", "cameraMotion"),
+                    ("shot_type", "shotType"),
+                    ("shotType", "shotType"),
+                    ("svg_element", "svgElement"),
+                    ("svgElement", "svgElement"),
+                    ("scene_spec", "sceneSpec"),
+                    ("sceneSpec", "sceneSpec"),
+                    ("llm_spec", "llmSpec"),
+                    ("llmSpec", "llmSpec"),
+                ):
+                    if opt_src in card and card[opt_src] is not None:
+                        scene_prop[opt_dst] = card[opt_src]
+                scenes_props.append(scene_prop)
+            elif use_code_motion:
                 dst_name = f"scene_{i+1:02d}{src_media.suffix.lower()}"
                 shutil.copy2(src_media, job_public / dst_name)
                 svg_markup = (card.get("svgMarkup") or card.get("svg_markup") or "").strip()
@@ -216,13 +280,29 @@ def render_with_remotion(
                     "captionChunks": chunks,
                 })
 
+        props_payload = {
+            "handle": handle,
+            "audioSrc": f"{production_id}/{mixed_audio.name}",
+            "scenes": scenes_props,
+        }
+        if use_vector_motion:
+            whoosh_times, hit_times = audio_design.sfx_times(scene_starts, roles)
+            props_payload.update({
+                "title": script_data.get("title", "Almighty Anand Short"),
+                "pillar": category,
+                "beatTimings": {
+                    "whoosh": whoosh_times,
+                    "hit": hit_times,
+                    "hook": [scene_starts[0]] if scene_starts else [],
+                    "build": [t for t, r in zip(scene_starts, roles) if r == "build"],
+                    "reveal": [t for t, r in zip(scene_starts, roles) if r == "reveal"],
+                    "cta": [t for t, r in zip(scene_starts, roles) if r == "cta"],
+                },
+            })
+
         props_file = job_public / "props.json"
         props_file.write_text(
-            json.dumps({
-                "handle": handle,
-                "audioSrc": f"{production_id}/{mixed_audio.name}",
-                "scenes": scenes_props,
-            }, ensure_ascii=False, indent=2),
+            json.dumps(props_payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
 

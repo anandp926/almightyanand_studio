@@ -10,6 +10,19 @@
     },
     "cyberpunk": {
       "suffix": "cinematic dark futuristic tech illustration, anime cyberpunk aesthetic, vertical 9:16, 8k high quality, no text, no watermarks"
+    },
+    "vector_motion": {
+      "suffix": "clean bold 2.5D geometric vector illustration, layered parallax silhouettes, rich high-contrast dark background, vertical 9:16, no text, no watermarks",
+      "remotion_composition": "VectorMotionShort",
+      "fps": 30,
+      "resolution": "1080x1920",
+      "templates": ["mythology_parallax", "mind_isometric"],
+      "safe_zones": {
+        "upper_third_y_pct": [18, 30],
+        "caption_y_pct": [78, 81],
+        "caption_margin_v": 360,
+        "host_lower_left_clear": true
+      }
     }
   },
   "host_zone": {

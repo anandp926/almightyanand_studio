@@ -1,0 +1,201 @@
+{
+  "videoId": "test_psychology_001",
+  "title": "The Dopamine Trap",
+  "handle": "@almightyanand",
+  "pillar": "psychology",
+  "audioSrc": "test_psychology_001/mix.mp3",
+  "hostOverlay": {
+    "enabled": false
+  },
+  "beatTimings": {
+    "hook": [
+      0.0
+    ],
+    "build": [
+      4.242958333333333
+    ],
+    "reveal": [
+      9.821041666666666
+    ],
+    "cta": [
+      14.704291666666666
+    ],
+    "whoosh": [
+      4.092958333333333,
+      9.671041666666666,
+      14.554291666666666
+    ],
+    "hit": [
+      9.821041666666666
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene_1",
+      "durationInFrames": 127,
+      "role": "hook",
+      "template": "mind_isometric",
+      "badgeText": "PSYCHOLOGY TRAP",
+      "overlayText": "99% LOG PHANSTE HAIN",
+      "upperBadge": {
+        "label": "PSYCHOLOGY TRAP",
+        "stat": "99% LOG PHANSTE HAIN"
+      },
+      "cameraMotion": "push_in",
+      "nodeLabels": [
+        "DOPAMINE",
+        "SCROLL",
+        "BRAIN",
+        "CRAVING",
+        "LOOP"
+      ],
+      "sfx": "whoosh",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 53,
+          "text": "99% log is psychological trap"
+        },
+        {
+          "startFrame": 42,
+          "endFrame": 100,
+          "text": "mein roz phans jaate hain,"
+        },
+        {
+          "startFrame": 85,
+          "endFrame": 119,
+          "text": "bina jaane!"
+        },
+        {
+          "startFrame": 119,
+          "endFrame": 127,
+          "text": "Jab aap bina soche phone"
+        }
+      ]
+    },
+    {
+      "id": "scene_2",
+      "durationInFrames": 167,
+      "role": "build",
+      "template": "mind_isometric",
+      "badgeText": "VARIABLE REWARD",
+      "overlayText": "EVERY 15 SEC",
+      "upperBadge": {
+        "label": "VARIABLE REWARD",
+        "stat": "EVERY 15 SEC"
+      },
+      "cameraMotion": "parallax_pan_left",
+      "nodeLabels": [
+        "TRIGGER",
+        "REEL",
+        "REWARD",
+        "SPIKE",
+        "HABIT"
+      ],
+      "sfx": "none",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 33,
+          "text": "Jab aap bina soche phone"
+        },
+        {
+          "startFrame": 33,
+          "endFrame": 88,
+          "text": "scroll karte ho, aapka brain"
+        },
+        {
+          "startFrame": 85,
+          "endFrame": 141,
+          "text": "ek endless dopamine loop mein"
+        },
+        {
+          "startFrame": 127,
+          "endFrame": 162,
+          "text": "chala jaata hai."
+        }
+      ]
+    },
+    {
+      "id": "scene_3",
+      "durationInFrames": 146,
+      "role": "reveal",
+      "template": "mind_isometric",
+      "badgeText": "ZEIGARNIK EFFECT",
+      "overlayText": "FOCUS DROP 40%",
+      "upperBadge": {
+        "label": "ZEIGARNIK EFFECT",
+        "stat": "FOCUS DROP 40%"
+      },
+      "cameraMotion": "shake_zoom",
+      "nodeLabels": [
+        "OPEN LOOP",
+        "STRESS",
+        "MEMORY",
+        "NO FOCUS",
+        "ALERT"
+      ],
+      "sfx": "hit",
+      "captionChunks": [
+        {
+          "startFrame": 13,
+          "endFrame": 68,
+          "text": "Isse Zeigarnik Effect kehte hain"
+        },
+        {
+          "startFrame": 63,
+          "endFrame": 124,
+          "text": "- adhoori cheezein brain ko"
+        },
+        {
+          "startFrame": 112,
+          "endFrame": 146,
+          "text": "baar baar hijack karti hain!"
+        }
+      ]
+    },
+    {
+      "id": "scene_4",
+      "durationInFrames": 161,
+      "role": "cta",
+      "template": "mind_isometric",
+      "badgeText": "5-SEC RULE",
+      "overlayText": "TRY THIS TODAY",
+      "upperBadge": {
+        "label": "5-SEC RULE",
+        "stat": "TRY THIS TODAY"
+      },
+      "cameraMotion": "slow_pull_out",
+      "nodeLabels": [
+        "PAUSE",
+        "BREATHE",
+        "RESET",
+        "FOCUS",
+        "WIN"
+      ],
+      "sfx": "whoosh",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 24,
+          "text": "baar baar hijack karti hain!"
+        },
+        {
+          "startFrame": 18,
+          "endFrame": 57,
+          "text": "Agli baar phone uthane se"
+        },
+        {
+          "startFrame": 57,
+          "endFrame": 120,
+          "text": "pehle 5 second ruko. Try"
+        },
+        {
+          "startFrame": 103,
+          "endFrame": 146,
+          "text": "karke comment mein batao!"
+        }
+      ]
+    }
+  ]
+}

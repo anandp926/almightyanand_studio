@@ -144,3 +144,24 @@ def test_already_covered_topics_are_skipped(scout, monkeypatch):
     monkeypatch.setattr(trend_scout, "GOOGLE_NEWS_QUERIES", [])
     with pytest.raises(NoFreshTopicError):
         scout.discover_live_candidates()
+
+
+def test_pillar_priority_boost_favors_mythic_mystery_psychology_over_finance(scout):
+    pub = _now_rfc822(hours_ago=6)
+    mythic = scout._candidate_from_item(
+        title="Hanuman temple mystery", link="https://x.test/1", summary="",
+        published=pub, source="feed", default_category="mythic", direct_link=True, virality=8.0,
+    )
+    mystery = scout._candidate_from_item(
+        title="Unsolved deep ocean phenomenon", link="https://x.test/2", summary="",
+        published=pub, source="feed", default_category="mystery", direct_link=True, virality=8.0,
+    )
+    psych = scout._candidate_from_item(
+        title="Brain sleep habit secret", link="https://x.test/3", summary="",
+        published=pub, source="feed", default_category="psychology", direct_link=True, virality=8.0,
+    )
+    finance = scout._candidate_from_item(
+        title="Bank RBI tax update", link="https://x.test/4", summary="",
+        published=pub, source="feed", default_category="finance", direct_link=True, virality=8.0,
+    )
+    assert mythic.virality_score > mystery.virality_score > psych.virality_score > finance.virality_score

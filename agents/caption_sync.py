@@ -96,10 +96,15 @@ def align_cues_with_whisper(cues: List[Tuple[float, float, str]], whisper_words:
             w_idx += 1
         if w_idx < n_words:
             take = min(chunk_len, n_words - w_idx)
-            new_start = max(0.0, min(start, whisper_words[w_idx]["start"]))
-            new_end = max(new_start + 0.2, whisper_words[w_idx + take - 1]["end"])
-            w_idx += take
-            aligned.append((round(new_start, 3), round(new_end, 3), text))
+            w_start = whisper_words[w_idx]["start"]
+            w_end = whisper_words[w_idx + take - 1]["end"]
+            # Guard against cumulative Hindi/Roman tokenization drift:
+            # never shift a caption chunk more than 0.35s away from its exact TTS segment timing.
+            if abs(w_start - start) <= 0.35 and abs(w_end - end) <= 0.35 and w_end > w_start + 0.15:
+                aligned.append((round(w_start, 3), round(w_end, 3), text))
+                w_idx += take
+            else:
+                aligned.append((start, end, text))
         else:
             aligned.append((start, end, text))
     return aligned

@@ -1,0 +1,199 @@
+{
+  "videoId": "test_jagannath_001",
+  "title": "Jagannath Puri Mystery",
+  "handle": "@almightyanand",
+  "pillar": "mythology",
+  "audioSrc": "test_jagannath_001/mix.mp3",
+  "palette": {
+    "bgPrimary": "#0f172a",
+    "bgSecondary": "#1e1b4b",
+    "accent": "#f59e0b",
+    "accentSecondary": "#ef4444",
+    "textPrimary": "#fffbeb",
+    "glow": "rgba(245, 158, 11, 0.45)"
+  },
+  "hostOverlay": {
+    "enabled": false
+  },
+  "beatTimings": {
+    "hook": [
+      0.0
+    ],
+    "build": [
+      4.21525
+    ],
+    "reveal": [
+      9.309000000000001
+    ],
+    "cta": [
+      14.752
+    ],
+    "whoosh": [
+      4.06525,
+      9.159,
+      14.602
+    ],
+    "hit": [
+      9.309000000000001
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene_1",
+      "durationInFrames": 126,
+      "role": "hook",
+      "template": "mythology_parallax",
+      "badgeText": "JAGANNATH PURI",
+      "overlayText": "214 FT TALL",
+      "upperBadge": {
+        "label": "JAGANNATH PURI",
+        "stat": "214 FT TALL"
+      },
+      "cameraMotion": "push_in",
+      "svgElement": "temple_flag_reverse_wind",
+      "sfx": "whoosh",
+      "motifTag": "JAGANNATH PURI",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 55,
+          "text": "Bhai, Puri ke Jagannath Temple"
+        },
+        {
+          "startFrame": 42,
+          "endFrame": 91,
+          "text": "ka flag hawa ke ulte"
+        },
+        {
+          "startFrame": 84,
+          "endFrame": 126,
+          "text": "direction mein kyun udta hai?"
+        }
+      ]
+    },
+    {
+      "id": "scene_2",
+      "durationInFrames": 153,
+      "role": "build",
+      "template": "mythology_parallax",
+      "badgeText": "BUILT IN",
+      "overlayText": "1161 CE",
+      "upperBadge": {
+        "label": "BUILT IN",
+        "stat": "1161 CE"
+      },
+      "cameraMotion": "parallax_pan_left",
+      "svgElement": "kalinga_shikhara_draw",
+      "sfx": "none",
+      "motifTag": "JAGANNATH PURI",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 1,
+          "text": "direction mein kyun udta hai?"
+        },
+        {
+          "startFrame": 2,
+          "endFrame": 49,
+          "text": "12th century mein bana yeh"
+        },
+        {
+          "startFrame": 49,
+          "endFrame": 110,
+          "text": "Kalinga style mandir science ko"
+        },
+        {
+          "startFrame": 104,
+          "endFrame": 153,
+          "text": "aaj bhi confuse karta hai."
+        }
+      ]
+    },
+    {
+      "id": "scene_3",
+      "durationInFrames": 163,
+      "role": "reveal",
+      "template": "mythology_parallax",
+      "badgeText": "NO SHADOW",
+      "overlayText": "ZERO BIRDS",
+      "upperBadge": {
+        "label": "NO SHADOW",
+        "stat": "ZERO BIRDS"
+      },
+      "cameraMotion": "shake_zoom",
+      "svgElement": "chakra_aura_glow",
+      "sfx": "hit",
+      "motifTag": "JAGANNATH PURI",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 4,
+          "text": "aaj bhi confuse karta hai."
+        },
+        {
+          "startFrame": 13,
+          "endFrame": 67,
+          "text": "Iske dome ki shadow zameen"
+        },
+        {
+          "startFrame": 55,
+          "endFrame": 118,
+          "text": "par nahi padti, aur koi"
+        },
+        {
+          "startFrame": 95,
+          "endFrame": 163,
+          "text": "bird iske upar se nahi"
+        },
+        {
+          "startFrame": 136,
+          "endFrame": 163,
+          "text": "udta!"
+        }
+      ]
+    },
+    {
+      "id": "scene_4",
+      "durationInFrames": 174,
+      "role": "cta",
+      "template": "mythology_parallax",
+      "badgeText": "COMMENT BELOW",
+      "overlayText": "SCIENCE OR MYSTERY?",
+      "upperBadge": {
+        "label": "COMMENT BELOW",
+        "stat": "SCIENCE OR MYSTERY?"
+      },
+      "cameraMotion": "slow_pull_out",
+      "svgElement": "temple_silhouette_glow",
+      "sfx": "whoosh",
+      "motifTag": "JAGANNATH PURI",
+      "captionChunks": [
+        {
+          "startFrame": 0,
+          "endFrame": 3,
+          "text": "bird iske upar se nahi"
+        },
+        {
+          "startFrame": 0,
+          "endFrame": 12,
+          "text": "udta!"
+        },
+        {
+          "startFrame": 12,
+          "endFrame": 59,
+          "text": "Aapko kya lagta hai -"
+        },
+        {
+          "startFrame": 59,
+          "endFrame": 113,
+          "text": "yeh ancient engineering hai ya"
+        },
+        {
+          "startFrame": 112,
+          "endFrame": 158,
+          "text": "divine mystery? Comment mein batao!"
+        }
+      ]
+    }
+  ]
+}

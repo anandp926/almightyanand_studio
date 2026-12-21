@@ -79,8 +79,13 @@ def select_grounded_package(
         raise NoPublishableTopicError(str(e)) from e
 
     if prefer_category:
-        # Stable: keeps the scout's ranking inside each group.
-        candidates = sorted(candidates, key=lambda c: c.category != prefer_category)
+        # Only promote the preferred pillar if a candidate actually has strong viral potential (>= 7.0);
+        # never force a weak topic ahead of a high-viral one from another pillar.
+        candidates = sorted(
+            candidates,
+            key=lambda c: (c.category == prefer_category and c.virality_score >= 7.0, c.direct_link, c.composite_score),
+            reverse=True,
+        )
 
     fetches = 0
     script_attempts = 0

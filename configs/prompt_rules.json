@@ -1,10 +1,12 @@
 {
   "learned_rules": [
     "Write tts_text in 100% Devanagari script, transliterating English words, names, and acronyms phonetically into Devanagari (e.g. control -> कंट्रोल, G20 -> जी ट्वेंटी, AI -> एआई) so the Hindi voice reads smoothly without accent switching.",
-    "Double-check tts_text: translate 100% of Hindi words to Devanagari, keeping only English nouns/brands in Latin."
+    "Double-check tts_text: translate 100% of Hindi words to Devanagari, keeping only English nouns/brands in Latin.",
+    "Every source_quote in claims_used MUST be copied character-for-character from SOURCE MATERIAL with zero paraphrasing."
   ],
   "failure_counts": {
-    "roman_hindi_tts": 81,
-    "grounding_other": 9
+    "roman_hindi_tts": 130,
+    "grounding_other": 35,
+    "verbatim_quote": 24
   }
 }
