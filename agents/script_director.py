@@ -778,7 +778,9 @@ class ScriptDirector:
             speaker_field = f'"{default_speaker}"'
             voice_rule = f'- Solo narration: every scene\'s speaker MUST be "{default_speaker}". Do not switch voices.'
             cast_header = f"DEFAULT SPEAKER: {default_speaker}\n\n"
-        lo, hi = max(200, words_target), max(260, words_target + 60)
+        lo, hi = max(55, words_target - 15), max(75, words_target + 25)
+        extra_note = (env("OVERRIDE_EXTRA_INSTRUCTIONS") or "").strip()
+        extra_note_block = f"\nCREATOR DIRECTION FOR THIS VIDEO:\n- {extra_note}\n" if extra_note else ""
         if source_context:
             source_block = (
                 "SOURCE MATERIAL (the ONLY facts you may use):\n"
@@ -831,7 +833,7 @@ HOOK STRUCTURES THAT HAVE WORKED FOR THIS PILLAR (adapt the rhythm only; never r
 - Order scene_cues 1-to-1 with the narration. Never request text, logos, signs, or UI screens in visual_prompt.
 {voice_rule}
 - The characters explain and entertain. They never give financial, legal, medical or political advice.
-
+{extra_note_block}
 Return valid JSON with:
 "long_form_title": 16:9 title (Hinglish/English),
 "long_form_summary_hinglish": up to 100 words in Hinglish, same source-only rule,
@@ -938,8 +940,9 @@ Return valid JSON with:
         else:
             host_speaker, sidekick_speaker = default_speaker, None
         needs_sidekick = bool(episode_format and episode_format.get("requires_sidekick") and sidekick_speaker)
+        override_words = env("OVERRIDE_SCRIPT_WORDS_TARGET")
         try:
-            words_target = int(pillar_cfg.get("script_words_target", DEFAULT_SCRIPT_WORDS))
+            words_target = int(override_words) if override_words else int(pillar_cfg.get("script_words_target", DEFAULT_SCRIPT_WORDS))
         except (TypeError, ValueError):
             words_target = DEFAULT_SCRIPT_WORDS
         hook_examples = "\n".join(f"  - {h}" for h in top_hooks) if top_hooks else "  - Wait... kya aapne yeh naya update dekha?"
@@ -990,7 +993,7 @@ Return valid JSON with:
                             if bad_w in blob:
                                 bad_meta.append(f"scene {idx}: remove anachronistic '{bad_w}' from mythic epic story/visual_prompt.")
                                 break
-                if category == "mythic":
+                if category == "mythic" and not env("OVERRIDE_SCRIPT_WORDS_TARGET"):
                     total_words = len(" ".join(str(c.get("narration_cue") or "") for c in cues_check).split())
                     if len(cues_check) < 10 or total_words < 130:
                         bad_meta.append(

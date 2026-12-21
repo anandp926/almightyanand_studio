@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -58,6 +59,7 @@ Rules:
   - Recurring daily jobs: pass `daily_time` (24h `HH:MM` IST, e.g. `09:00`).
   - `instruction` should be a clear self-contained command that YOU will execute later when the timer fires.
 - When the user asks to publish/approve, call `approve_and_publish`. Only call it when the user clearly approves or asks to publish.
+- When the user shares a preference, rule, series update, or asks you to remember something, call `remember` so it persists permanently (never rely only on short-term chat history).
 - If a request is ambiguous (e.g., which video to reject/approve when multiple are queued), ask a quick clarifying question instead of guessing.
 - Keep replies crisp, formatted cleanly for Telegram (plain readable text, clickable URLs, no bloated walls of text)."""
 
@@ -87,6 +89,9 @@ TOOL_DECLARATIONS: List[dict] = [
                 "topic": {"type": "STRING", "description": "Video topic/title (e.g. 'Karna vs Arjun Part 4: Anjalika Astra')."},
                 "source_url": {"type": "STRING", "description": "Optional source URL or comma-separated URLs (e.g. WisdomLib, Wikipedia)."},
                 "style": {"type": "STRING", "description": "Visual style preset: anime, stylised_3d, cyberpunk, or vector_motion (default anime)."},
+                "duration_s": {"type": "INTEGER", "description": "Optional target duration in seconds (e.g. 50 for >45s mythic, 25 for punchy Short). Converted to words_target automatically."},
+                "words_target": {"type": "INTEGER", "description": "Optional exact narration word count target."},
+                "extra_instructions": {"type": "STRING", "description": "Optional creative direction/notes injected into the script prompt for this video."},
             },
             "required": ["topic"],
         },
@@ -169,6 +174,81 @@ TOOL_DECLARATIONS: List[dict] = [
         "description": "Check studio health: active background jobs, queue size, disk free space, configured integrations (YouTube/Instagram/Telegram/Vertex), and recent renders.",
         "parameters": {"type": "OBJECT", "properties": {}},
     },
+    {
+        "name": "remember",
+        "description": "Save a durable fact, user preference, series continuity note, or standing rule into permanent SQLite long-term memory (survives restarts and chat compaction).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "key": {"type": "STRING", "description": "Short unique snake_case key (e.g. 'mahabharat_series_status', 'default_mythic_duration')."},
+                "value": {"type": "STRING", "description": "The fact, rule, or preference to remember permanently."},
+                "category": {"type": "STRING", "description": "Category: preference, series, rule, note (default preference)."},
+            },
+            "required": ["key", "value"],
+        },
+    },
+    {
+        "name": "recall",
+        "description": "Search or list facts saved in permanent SQLite long-term memory.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "Optional search substring (omit to list all saved memories)."},
+            },
+        },
+    },
+    {
+        "name": "forget",
+        "description": "Delete a saved fact from permanent SQLite long-term memory by key.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "key": {"type": "STRING", "description": "Exact key to delete."},
+            },
+            "required": ["key"],
+        },
+    },
+    {
+        "name": "search_primary_sources",
+        "description": "Search the web dynamically for authoritative non-Wikipedia primary sources (e.g. WisdomLib, Wikisource, Britannica, research articles) for any topic.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "query": {"type": "STRING", "description": "Search query (e.g. 'Mahabharata Karna Parva Anjalika arrow wisdomlib')."},
+                "limit": {"type": "INTEGER", "description": "Max URLs to return (default 5)."},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "get_config",
+        "description": "Read a JSON config file from configs/ (e.g. viral_playbook.json, topics_config.json, visual_style.json, series.json).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "filename": {"type": "STRING", "description": "JSON filename inside configs/."},
+            },
+            "required": ["filename"],
+        },
+    },
+    {
+        "name": "update_config",
+        "description": "Safely update a dot-path key in a JSON file inside configs/ (e.g. filename='viral_playbook.json', key_path='pillars.mythic.script_words_target', value=175).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "filename": {"type": "STRING", "description": "JSON filename inside configs/."},
+                "key_path": {"type": "STRING", "description": "Dot-separated JSON path to update."},
+                "value_json": {"type": "STRING", "description": "New value encoded as valid JSON (e.g. '175', '\"anime\"', 'true', '[\"a\",\"b\"]')."},
+            },
+            "required": ["filename", "key_path", "value_json"],
+        },
+    },
+    {
+        "name": "check_git_status",
+        "description": "Inspect current git branch, recent commits, and modified files in the studio repo.",
+        "parameters": {"type": "OBJECT", "properties": {}},
+    },
 ]
 
 
@@ -248,6 +328,66 @@ class StudioAgent:
     def _save_schedules(self, items: List[dict]) -> None:
         _save_json(SCHEDULES_PATH, items)
 
+    def _ensure_memory_table(self) -> sqlite3.Connection:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        con = sqlite3.connect(str(DB_PATH))
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agent_facts (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                category TEXT DEFAULT 'preference',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        return con
+
+    def _remember(self, key: str, value: str, category: str = "preference") -> dict:
+        k = key.strip().lower().replace(" ", "_")
+        now_s = datetime.now(IST).isoformat()
+        with self._ensure_memory_table() as con:
+            con.execute(
+                """
+                INSERT INTO agent_facts (key, value, category, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value, category=excluded.category, updated_at=excluded.updated_at
+                """,
+                (k, value.strip(), (category or "preference").strip(), now_s),
+            )
+        return {"ok": True, "key": k, "value": value.strip(), "category": category}
+
+    def _recall(self, query: str = "") -> List[dict]:
+        with self._ensure_memory_table() as con:
+            if query.strip():
+                like = f"%{query.strip()}%"
+                rows = con.execute(
+                    "SELECT key, value, category, updated_at FROM agent_facts WHERE key LIKE ? OR value LIKE ? OR category LIKE ? ORDER BY updated_at DESC",
+                    (like, like, like),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    "SELECT key, value, category, updated_at FROM agent_facts ORDER BY category, updated_at DESC"
+                ).fetchall()
+        return [{"key": r[0], "value": r[1], "category": r[2], "updated_at": r[3]} for r in rows]
+
+    def _forget(self, key: str) -> dict:
+        k = key.strip().lower().replace(" ", "_")
+        with self._ensure_memory_table() as con:
+            cur = con.execute("DELETE FROM agent_facts WHERE key = ?", (k,))
+            deleted = cur.rowcount
+        return {"ok": deleted > 0, "deleted_key": k}
+
+    def _format_long_term_memory(self) -> str:
+        try:
+            facts = self._recall()
+        except Exception:
+            return ""
+        if not facts:
+            return ""
+        lines = [f"- [{f['category']}] {f['key']}: {f['value']}" for f in facts[:40]]
+        return "\n\nPERMANENT STUDIO MEMORY (saved preferences, series continuity & rules):\n" + "\n".join(lines)
+
     # ── Vertex AI Call ────────────────────────────────────────────────
 
     def _token(self) -> Optional[str]:
@@ -268,7 +408,8 @@ class StudioAgent:
         host = "aiplatform.googleapis.com" if self.location == "global" else f"{self.location}-aiplatform.googleapis.com"
         url = f"https://{host}/v1/projects/{self.project}/locations/{self.location}/publishers/google/models/{self.model}:generateContent"
         now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S %Z (%A)")
-        sys_text = f"{SYSTEM_INSTRUCTION}\n\nCURRENT IST TIME: {now_ist}"
+        mem_block = self._format_long_term_memory()
+        sys_text = f"{SYSTEM_INSTRUCTION}{mem_block}\n\nCURRENT IST TIME: {now_ist}"
         payload = {
             "systemInstruction": {"parts": [{"text": sys_text}]},
             "contents": contents,
@@ -366,6 +507,13 @@ class StudioAgent:
                     cmd.extend(["--source-url", source_url])
                 env_map = dict(__import__("os").environ)
                 env_map["VISUAL_STYLE"] = style
+                if args.get("words_target"):
+                    env_map["OVERRIDE_SCRIPT_WORDS_TARGET"] = str(int(args["words_target"]))
+                elif args.get("duration_s"):
+                    # ~3.2 Hinglish words/sec for Chirp3-HD mythic pace
+                    env_map["OVERRIDE_SCRIPT_WORDS_TARGET"] = str(max(60, int(float(args["duration_s"]) * 3.2)))
+                if args.get("extra_instructions"):
+                    env_map["OVERRIDE_EXTRA_INSTRUCTIONS"] = str(args["extra_instructions"]).strip()
                 job_id = f"job_{uuid.uuid4().hex[:6]}"
                 proc = subprocess.Popen(
                     cmd,
@@ -467,6 +615,75 @@ class StudioAgent:
                         for c in cands
                     ]
                 }
+
+            if name == "remember":
+                return self._remember(str(args.get("key") or ""), str(args.get("value") or ""), str(args.get("category") or "preference"))
+
+            if name == "recall":
+                facts = self._recall(str(args.get("query") or ""))
+                return {"count": len(facts), "facts": facts}
+
+            if name == "forget":
+                return self._forget(str(args.get("key") or ""))
+
+            if name == "search_primary_sources":
+                import re as _re
+                q_str = str(args.get("query") or "").strip()
+                limit = max(1, min(10, int(args.get("limit") or 5)))
+                results: List[dict] = []
+                # Prefer non-Wikipedia authoritative sites via DuckDuckGo HTML lite endpoint
+                ddg_url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q_str})
+                try:
+                    req = urllib.request.Request(ddg_url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
+                    with urllib.request.urlopen(req, timeout=12) as resp:
+                        html = resp.read().decode("utf-8", errors="replace")
+                    for href, title_raw in _re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html, _re.S):
+                        real = href
+                        if "uddg=" in href:
+                            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+                            real = parsed.get("uddg", [href])[0]
+                        title_clean = _re.sub(r"<[^>]+>", "", title_raw).strip()
+                        if real.startswith("http") and "duckduckgo.com" not in real:
+                            results.append({"title": title_clean, "url": real})
+                        if len(results) >= limit:
+                            break
+                except Exception as e:
+                    log.warning(f"search_primary_sources DDG error: {e}")
+                return {"query": q_str, "count": len(results), "results": results}
+
+            if name == "get_config":
+                fname = Path(str(args.get("filename") or "")).name
+                cfg_path = (STUDIO_ROOT / "configs" / fname).resolve()
+                if not fname.endswith(".json") or cfg_path.parent != (STUDIO_ROOT / "configs").resolve() or not cfg_path.exists():
+                    return {"ok": False, "error": f"Config not found or disallowed: {fname}"}
+                return {"ok": True, "filename": fname, "data": json.loads(cfg_path.read_text(encoding="utf-8"))}
+
+            if name == "update_config":
+                fname = Path(str(args.get("filename") or "")).name
+                key_path = str(args.get("key_path") or "").strip()
+                value_json = str(args.get("value_json") or "")
+                cfg_path = (STUDIO_ROOT / "configs" / fname).resolve()
+                if not fname.endswith(".json") or cfg_path.parent != (STUDIO_ROOT / "configs").resolve() or not cfg_path.exists():
+                    return {"ok": False, "error": f"Config not found or disallowed: {fname}"}
+                if not key_path:
+                    return {"ok": False, "error": "key_path is required"}
+                new_val = json.loads(value_json)
+                data = json.loads(cfg_path.read_text(encoding="utf-8"))
+                keys = key_path.split(".")
+                cur = data
+                for k in keys[:-1]:
+                    if k not in cur or not isinstance(cur[k], dict):
+                        cur[k] = {}
+                    cur = cur[k]
+                cur[keys[-1]] = new_val
+                cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                return {"ok": True, "filename": fname, "key_path": key_path, "new_value": new_val}
+
+            if name == "check_git_status":
+                branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=str(STUDIO_ROOT)).decode().strip()
+                status = subprocess.check_output(["git", "status", "-s"], cwd=str(STUDIO_ROOT)).decode().strip()
+                recent = subprocess.check_output(["git", "log", "-n", "5", "--oneline"], cwd=str(STUDIO_ROOT)).decode().strip()
+                return {"branch": branch, "status": status or "clean", "recent_commits": recent.splitlines()}
 
             if name == "get_system_status":
                 q = _load_json(QUEUE_PATH, [])

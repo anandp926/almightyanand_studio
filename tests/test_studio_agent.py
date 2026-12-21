@@ -62,3 +62,46 @@ def test_handle_turn_tool_loop(tmp_path, monkeypatch):
     assert "Test #Shorts" in reply
     hist = json.loads((tmp_path / "chat.json").read_text())
     assert len(hist) == 2
+
+
+def test_long_term_memory_remember_recall_forget(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_agent, "DB_PATH", tmp_path / "mem.db")
+    agent = StudioAgent(dry_run=True)
+
+    r1 = agent.execute_tool("remember", {
+        "key": "mythic_duration",
+        "value": "Always keep mythic anime Shorts >45 seconds",
+        "category": "rule",
+    })
+    assert r1["ok"] is True
+
+    recalled = agent.execute_tool("recall", {"query": "mythic"})
+    assert recalled["count"] == 1 and "45 seconds" in recalled["facts"][0]["value"]
+    assert "mythic_duration" in agent._format_long_term_memory()
+
+    f1 = agent.execute_tool("forget", {"key": "mythic_duration"})
+    assert f1["ok"] is True
+    assert agent.execute_tool("recall", {})["count"] == 0
+
+
+def test_update_config_blocks_traversal(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_agent, "STUDIO_ROOT", tmp_path)
+    cfg_dir = tmp_path / "configs"
+    cfg_dir.mkdir()
+    (cfg_dir / "sample.json").write_text(json.dumps({"pillars": {"mythic": {"words": 140}}}))
+    agent = StudioAgent(dry_run=True)
+
+    ok = agent.execute_tool("update_config", {
+        "filename": "sample.json",
+        "key_path": "pillars.mythic.words",
+        "value_json": "175",
+    })
+    assert ok["ok"] is True
+    assert json.loads((cfg_dir / "sample.json").read_text())["pillars"]["mythic"]["words"] == 175
+
+    bad = agent.execute_tool("update_config", {
+        "filename": "../.env",
+        "key_path": "x",
+        "value_json": "1",
+    })
+    assert bad["ok"] is False
