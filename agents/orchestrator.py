@@ -256,6 +256,8 @@ def execute_production_cycle(
         q.append(job_payload)
         _save_queue(q)
         log.info(f"📥 Queued QA-passed Short for the next IST publish slot (queue size: {len(q)})")
+        from agents.telegram_bot import notify_queued_short
+        notify_queued_short(job_payload)
 
     return {
         "production_id": script_pkg.production_id,
