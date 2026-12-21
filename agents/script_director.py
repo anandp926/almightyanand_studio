@@ -408,7 +408,13 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
         problems.append(f"only {valid_claims} verified claims; need at least {MIN_CLAIMS}")
 
     allowed_numbers = extract_numbers(f"{title}\n{source_context}")
-    unsupported = sorted(extract_numbers(collect_script_text(live_data)) - allowed_numbers)
+    script_for_nums = re.sub(
+        r"\b(?:part|episode|ep|clue|scene|shot)\s*#?\d+(?:/\d+)?\b",
+        "",
+        collect_script_text(live_data),
+        flags=re.IGNORECASE,
+    )
+    unsupported = sorted(extract_numbers(script_for_nums) - allowed_numbers)
     if unsupported:
         problems.append(f"figures not found in the source: {', '.join(unsupported)}")
 
