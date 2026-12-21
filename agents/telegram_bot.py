@@ -32,6 +32,7 @@ import mimetypes
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -39,7 +40,7 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from agents.instagram_publisher import InstagramPublisher
 from agents.memory_store import MemoryStore
@@ -195,6 +196,14 @@ class TelegramApprovalBot:
             return {"ok": True, "dry_run": True, "payload": payload}
         return self._call_json("sendMessage", payload)
 
+    def send_typing(self, chat_id: Optional[str] = None) -> None:
+        if self.dry_run:
+            return
+        try:
+            self._call_json("sendChatAction", {"chat_id": str(chat_id or self.chat_id), "action": "typing"})
+        except Exception:
+            pass
+
     def answer_callback(self, callback_id: str, text: str) -> None:
         if self.dry_run:
             return
@@ -320,8 +329,13 @@ class TelegramApprovalBot:
             video.rename(rejected_dir / video.name)
         return True, f"❌ REJECTED & moved to rejected/: {item.get('title')}"
 
-    def handle_update(self, update: dict, on_make: Optional[Callable[[str], None]] = None) -> Optional[str]:
-        """Process a single Telegram update (button tap or command). Ignores unauthorized chats."""
+    def handle_update(
+        self,
+        update: dict,
+        on_make: Optional[Callable[[str], None]] = None,
+        agent: Optional[Any] = None,
+    ) -> Optional[str]:
+        """Process a single Telegram update (button tap or conversational message). Ignores unauthorized chats."""
         cb = update.get("callback_query")
         if cb:
             cb_id = str(cb.get("id") or "")
@@ -378,14 +392,36 @@ class TelegramApprovalBot:
             self.send_message(reply, chat_id=chat_id)
             return reply
 
+        if text.startswith("/reset") and agent is not None:
+            agent.reset_history()
+            reply = "🧹 Conversation memory cleared. Fresh start!"
+            self.send_message(reply, chat_id=chat_id)
+            return reply
+
         if text.startswith("/help") or text.startswith("/start"):
             reply = (
-                "Almighty Anand Studio Bot:\n"
-                "• Tap ✅ Approve or ❌ Reject under any video preview.\n"
-                "• /queue — list pending Shorts\n"
-                "• /make <topic> — start a new video run on the VM"
+                "Almighty Anand Live Studio Agent:\n"
+                "Bas normally baat karo (English ya Hinglish) — koi command yaad rakhne ki zaroorat nahi!\n"
+                "• 'analytics dikhao' / 'latest views batao'\n"
+                "• 'Mahabharat Part 4 banao anime style mein'\n"
+                "• 'kal subah 9 baje trending check schedule karo'\n"
+                "• 'queue mein kya hai?' / 'isko publish kar do'\n"
+                "• /reset — clear chat memory"
             )
             self.send_message(reply, chat_id=chat_id)
+            return reply
+
+        # Natural-language conversational turn via StudioAgent (no hardcoded commands!)
+        if agent is not None:
+            self.send_typing(chat_id)
+            try:
+                reply = agent.handle_turn(text)
+            except Exception as e:
+                log.exception("StudioAgent turn failed")
+                reply = f"⚠️ Agent error: {e}"
+            # Split long replies to stay inside Telegram's 4096-char message cap
+            for i in range(0, max(1, len(reply)), 3900):
+                self.send_message(reply[i:i + 3900], chat_id=chat_id)
             return reply
         return None
 
@@ -406,7 +442,20 @@ class TelegramApprovalBot:
     def listen_forever(self, poll_timeout: int = 30) -> None:
         if not self.is_configured():
             raise RuntimeError("Set TELEGRAM_ENABLED=true, TELEGRAM_BOT_TOKEN, and TELEGRAM_CHAT_ID in .env first.")
-        log.info(f"🤖 Listening for approvals & commands from chat_id={self.chat_id}...")
+        from agents.studio_agent import StudioAgent
+
+        agent = StudioAgent(notify_fn=lambda msg: self.send_message(msg, chat_id=self.chat_id))
+        log.info(f"🤖 Live conversational StudioAgent listening for chat_id={self.chat_id}...")
+
+        def _scheduler_loop() -> None:
+            while True:
+                try:
+                    agent.check_due_schedules()
+                except Exception as e:
+                    log.warning(f"Scheduler tick error: {e}")
+                time.sleep(30)
+
+        threading.Thread(target=_scheduler_loop, daemon=True).start()
         offset = 0
 
         def _spawn_make(topic: str) -> None:
@@ -422,7 +471,7 @@ class TelegramApprovalBot:
                 for upd in res.get("result") or []:
                     offset = int(upd["update_id"]) + 1
                     try:
-                        self.handle_update(upd, on_make=_spawn_make)
+                        self.handle_update(upd, on_make=_spawn_make, agent=agent)
                     except Exception as e:
                         log.error(f"Error handling update {upd.get('update_id')}: {e}")
             except urllib.error.URLError as e:

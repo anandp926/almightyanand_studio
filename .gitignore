@@ -20,6 +20,8 @@ renders/
 memory/*.db
 memory/publish_queue.json
 memory/playbook_state.json
+memory/agent_chat.json
+memory/agent_schedules.json
 *.mp4
 *.wav
 *.mp3
