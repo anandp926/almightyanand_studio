@@ -517,15 +517,18 @@ class EditorFFmpeg:
         production_id: str,
         output_filename: Optional[str] = None,
         attempt: int = 1,
+        reuse_image_cache: bool = False,
+        keep_scenes_on_fail: bool = False,
     ) -> Tuple[Path, QAJudgeReport]:
         """
         Voice -> images -> frames -> render -> QA. `attempt` is the QA attempt
-        number; it changes the image seeds so a retry is not a re-run of the
-        frames that just failed.
+        number; `reuse_image_cache=False` (fresh run or image QA failure)
+        forces brand-new images instead of reusing cached shots.
         """
         target_mp4 = RENDERS_DIR / (output_filename or f"{production_id}_short_01.mp4")
         tmp_dir = work_dir(production_id)
         tmp_dir.mkdir(parents=True, exist_ok=True)
+        qa_report = None
 
         try:
             voice_audio = tmp_dir / "voice.wav"
@@ -585,6 +588,7 @@ class EditorFFmpeg:
                         seed_salt=attempt - 1,
                         character_bible=script_data.get("character_bible"),
                         category=category,
+                        reuse_cache=reuse_image_cache,
                     )
                 except Exception as media_err:
                     if not use_remotion:
@@ -659,7 +663,16 @@ class EditorFFmpeg:
             return target_mp4, qa_report
         finally:
             if not env_bool("KEEP_TMP", False):
-                shutil.rmtree(tmp_dir, ignore_errors=True)
+                # Keep cached scenes only when caller will retry a non-image QA failure
+                if keep_scenes_on_fail and qa_report is not None and qa_report.status != "PASS":
+                    for p in tmp_dir.iterdir():
+                        if p.name != "scenes":
+                            if p.is_dir():
+                                shutil.rmtree(p, ignore_errors=True)
+                            else:
+                                p.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 def main():

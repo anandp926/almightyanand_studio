@@ -199,6 +199,11 @@ def execute_production_cycle(
     render_path = None
     qa_report = None
 
+    _IMAGE_QA_CHECKS = {
+        "no_watermarks", "visuals_match_topic", "no_blank_wireframes",
+        "visual_craft_ok", "scene_variety_valid", "sources_valid",
+    }
+    reuse_image_cache = False
     for attempt in range(1, max_qa_retries + 2):
         output_file = f"short_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.mp4"
         render_path, qa_report = editor.assemble_vertical_short(
@@ -206,11 +211,20 @@ def execute_production_cycle(
             production_id=script_pkg.production_id,
             output_filename=output_file,
             attempt=attempt,
+            reuse_image_cache=reuse_image_cache,
+            keep_scenes_on_fail=(attempt <= max_qa_retries),
         )
         if qa_report.status == "PASS":
             log.info(f"🏆 QA PASS on attempt {attempt} ({qa_report.score}/10)")
             break
         log.warning(f"⚠️ QA FAIL on attempt {attempt}: {qa_report.notes}")
+        failed_checks = {k for k, ok in (qa_report.checks or {}).items() if not ok}
+        if failed_checks & _IMAGE_QA_CHECKS:
+            reuse_image_cache = False
+            log.info(f"🔄 Image QA check failed ({sorted(failed_checks & _IMAGE_QA_CHECKS)}) — will generate FRESH images on retry.")
+        else:
+            reuse_image_cache = True
+            log.info(f"♻️ Non-image QA failure ({sorted(failed_checks)}) — reusing cached images on retry.")
         if attempt > max_qa_retries:
             raise RuntimeError(f"Aborted after {attempt} failed QA attempts: {qa_report.notes}")
 
