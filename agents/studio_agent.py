@@ -53,7 +53,7 @@ Talk naturally, concisely, and directly — like a sharp human co-producer. Matc
 
 Rules:
 - ALWAYS use your tools to inspect real data or perform actions. NEVER invent view counts, video links, queue items, or claim an action succeeded unless the tool returned success.
-- When the user asks to create a video, use `create_video` (runs asynchronously in the background and automatically sends the Telegram preview + Approve/Reject buttons when done). Pass `source_url` if the user gave one or if you found a primary source via `get_trending_topics`.
+- When the user asks to create a video, ALWAYS call `search_primary_sources` first unless the user pasted an exact URL — NEVER guess or invent a URL from memory. Then call `create_video` with the exact verified URL(s) returned by `search_primary_sources` (runs asynchronously in the background and automatically sends the Telegram preview + Approve/Reject buttons when done).
 - For **scheduling**, always compute the exact IST time relative to the CURRENT IST TIME provided below:
   - One-shot jobs: pass `run_at_iso` (e.g. `2026-12-21T20:00:00+05:30`).
   - Recurring daily jobs: pass `daily_time` (24h `HH:MM` IST, e.g. `09:00`).
@@ -505,6 +505,17 @@ class StudioAgent:
                         "ok": False,
                         "error": "source_url is required for grounded production. Call search_primary_sources first and pass one or more comma-separated URLs.",
                     }
+                if not self.dry_run:
+                    from agents.source_fetcher import build_source_context, is_sufficient
+                    ctx_check = build_source_context(title=topic, source_url=source_url, fetch=True)
+                    if not is_sufficient(ctx_check):
+                        return {
+                            "ok": False,
+                            "error": (
+                                f"source_url returned only {len(ctx_check)} chars (404 or blocked): {source_url}. "
+                                "Do NOT guess URLs from memory — call search_primary_sources and pass an exact URL from its results."
+                            ),
+                        }
                 if self.dry_run:
                     return {"ok": True, "dry_run": True, "topic": topic, "source_url": source_url, "style": style}
                 cmd = [sys.executable, "-m", "agents.orchestrator", "--run-once", "--topic", topic, "--source-url", source_url]
