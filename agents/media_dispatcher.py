@@ -217,6 +217,11 @@ class MediaDispatcher:
                     inline = p.get("inlineData") or {}
                     if inline.get("data"):
                         return base64.b64decode(inline["data"])
+                if attempt_idx < len(backoffs):
+                    wait_s = backoffs[attempt_idx]
+                    log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data (attempt {attempt_idx + 1}); retrying in {wait_s}s...")
+                    time.sleep(wait_s)
+                    continue
                 log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data.")
                 return None
             except Exception as e:

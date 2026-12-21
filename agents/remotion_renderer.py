@@ -152,11 +152,16 @@ def render_with_remotion(
         tech_svg = {"pulse_network", "warning_shield", "stat_counter", "flow_diagram", "custom_svg"}
         mythic_svg = {"mythic_aura", "divine_clash", "svg_rath", "svg_hanuman", "svg_krishna_arjun", "custom_svg"}
         valid_svg_types = mythic_svg if category == "mythic" else tech_svg
+        # When real raster/anime media_paths are supplied, always use clean full-bleed ViralShort
+        # so cartoon SVG overlays are never stamped on top of generated artwork.
         use_code_motion = (
             not use_vector_motion
             and (
                 env("RENDER_STYLE", "").lower() == "code_motion"
-                or any((c.get("visualType") or c.get("visual_type")) in valid_svg_types or c.get("svg_markup") for c in cards)
+                or (
+                    not media_paths
+                    and any((c.get("visualType") or c.get("visual_type")) in valid_svg_types or c.get("svg_markup") for c in cards)
+                )
             )
         )
         composition_id = "VectorMotionShort" if use_vector_motion else ("CodeMotionShort" if use_code_motion else "ViralShort")
