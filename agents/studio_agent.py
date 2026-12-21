@@ -500,6 +500,14 @@ class StudioAgent:
                 style = str(args.get("style") or "anime").strip()
                 if not topic:
                     return {"ok": False, "error": "topic is required"}
+                # Prevent duplicate parallel video jobs from fighting for CPU and Vertex quota
+                running = [j for j in self._active_jobs if j.get("status") == "running"]
+                if running:
+                    cur = running[-1]
+                    return {
+                        "ok": False,
+                        "error": f"Another video job ({cur['job_id']}: '{cur['topic']}') is already running. Wait for it to finish before starting a new one.",
+                    }
                 if not source_url:
                     return {
                         "ok": False,
