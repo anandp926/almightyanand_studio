@@ -153,7 +153,7 @@ class QAJudge:
             "- visuals_match_topic: FALSE if visuals are unrelated to the topic (e.g. random nature/food/animals for a tech video).\n"
             "- no_blank_wireframes: FALSE if any frame is an empty grid/wireframe box or solid dark placeholder.\n"
             "- captions_clean: FALSE if subtitles overlap faces/headers, clip off-screen, or contain □ tofu boxes.\n"
-            "- visual_craft_ok: FALSE if characters are ungrounded floating mid-torso rectangles, wear anachronistic/wrong-era outfits/jewelry (e.g. royal gold earrings/capes on modern scientists), appear as identical twin clones in the same frame, or repeat the exact same background color/layout across all 4 frames."
+            "- visual_craft_ok: FALSE if characters are ungrounded floating mid-torso rectangles, wear anachronistic/wrong-era outfits/jewelry (e.g. royal gold earrings/capes on modern scientists), appear as duplicate/twin clones of the same character standing inside the SAME single frame, or repeat the exact same background color/layout across all 4 frames. NOTE: Consistent character design across DIFFERENT frames/shots (e.g. the same hero appearing in frame 1, 2, and 4 with the same face/armor/hair in different poses or backgrounds) is GOOD continuity — do NOT fail visual_craft_ok for that."
         )
 
     def _vision_via_gemini(self, keyframes: List[Path], rubric: str) -> dict:
