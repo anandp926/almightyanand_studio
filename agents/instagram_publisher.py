@@ -80,14 +80,22 @@ class InstagramPublisher:
         url = f"{self.graph_base_url}/{path.lstrip('/')}"
         encoded = urllib.parse.urlencode(data).encode("utf-8")
         req = urllib.request.Request(url, data=encoded, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Meta Graph API POST {path} failed (HTTP {e.code}): {body or e.reason}") from e
 
     def _get_json(self, path: str, params: dict, timeout: int = 30) -> dict:
         qs = urllib.parse.urlencode(params)
         url = f"{self.graph_base_url}/{path.lstrip('/')}?{qs}"
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"Meta Graph API GET {path} failed (HTTP {e.code}): {body or e.reason}") from e
 
     def _upload_temp_to_gcs(self, video_path: Path) -> tuple[str, str]:
         """
