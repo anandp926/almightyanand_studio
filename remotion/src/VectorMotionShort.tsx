@@ -313,9 +313,10 @@ const VectorSceneView: React.FC<{
                   color: isActive ? "#FFE500" : "#FFFFFF",
                   transform: isActive ? "scale(1.08)" : "scale(1.0)",
                   transformOrigin: "center",
-                  WebkitTextStroke: "7px #000000",
-                  paintOrder: "stroke fill",
-                  textShadow: "0 5px 14px rgba(0,0,0,0.95)",
+                  textShadow:
+                    "-3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, " +
+                    "0 -3px 0 #000, 0 3px 0 #000, -3px 0 0 #000, 3px 0 0 #000, " +
+                    "0 5px 14px rgba(0,0,0,0.95)",
                 }}
               >
                 {word}

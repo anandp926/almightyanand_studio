@@ -646,8 +646,10 @@ const CodeSceneView: React.FC<{ scene: CodeSceneItem; handle: string }> = ({ sce
                   lineHeight: 1.18,
                   color: isActive ? "#FFE500" : "#FFFFFF",
                   transform: isActive ? "scale(1.1)" : "scale(1.0)",
-                  WebkitTextStroke: "3px #000000",
-                  textShadow: "0 5px 14px rgba(0,0,0,0.95)",
+                  textShadow:
+                    "-3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, " +
+                    "0 -3px 0 #000, 0 3px 0 #000, -3px 0 0 #000, 3px 0 0 #000, " +
+                    "0 6px 16px rgba(0,0,0,0.95)",
                 }}
               >
                 {word}

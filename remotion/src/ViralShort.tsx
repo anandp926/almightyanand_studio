@@ -343,9 +343,10 @@ const SceneView: React.FC<{ scene: SceneItem; handle: string; sceneIndex: number
                   color: isActive ? "#FFE500" : "#FFFFFF",
                   transform: isActive ? "scale(1.1)" : "scale(1.0)",
                   transition: "transform 80ms ease-out",
-                  paintOrder: "stroke fill",
-                  WebkitTextStroke: "8px #000000",
-                  textShadow: "0 6px 18px rgba(0,0,0,0.95)",
+                  textShadow:
+                    "-3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, " +
+                    "0 -3px 0 #000, 0 3px 0 #000, -3px 0 0 #000, 3px 0 0 #000, " +
+                    "0 6px 18px rgba(0,0,0,0.95)",
                 }}
               >
                 {word}
