@@ -105,3 +105,20 @@ def test_update_config_blocks_traversal(tmp_path, monkeypatch):
         "value_json": "1",
     })
     assert bad["ok"] is False
+
+
+def test_handle_turn_falls_back_to_groq_when_vertex_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_agent, "CHAT_MEMORY_PATH", tmp_path / "chat.json")
+    agent = StudioAgent(dry_run=True)
+
+    def boom(contents):
+        raise RuntimeError("Vertex HTTP 503")
+
+    monkeypatch.setattr(agent, "_call_vertex", boom)
+    monkeypatch.setattr(
+        agent,
+        "_call_groq_fallback",
+        lambda contents: {"candidates": [{"content": {"role": "model", "parts": [{"text": "Groq backup reply!"}]}}]},
+    )
+    reply = agent.handle_turn("hi")
+    assert reply == "Groq backup reply!"

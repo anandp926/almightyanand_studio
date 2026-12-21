@@ -249,6 +249,16 @@ TOOL_DECLARATIONS: List[dict] = [
         "description": "Inspect current git branch, recent commits, and modified files in the studio repo.",
         "parameters": {"type": "OBJECT", "properties": {}},
     },
+    {
+        "name": "retry_instagram_upload",
+        "description": "Retry a failed Instagram Reels cross-post saved in memory/ig_pending.json (without re-uploading to YouTube).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "production_id": {"type": "STRING", "description": "production_id of the failed IG upload, or 'latest'."},
+            },
+        },
+    },
 ]
 
 
@@ -424,6 +434,101 @@ class StudioAgent:
         with urllib.request.urlopen(req, timeout=90) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
+    def _to_openai_tools(self) -> List[dict]:
+        def _lower_types(schema: dict) -> dict:
+            if not isinstance(schema, dict):
+                return schema
+            out = {}
+            for k, v in schema.items():
+                if k == "type" and isinstance(v, str):
+                    out[k] = v.lower()
+                elif k == "properties" and isinstance(v, dict):
+                    out[k] = {pk: _lower_types(pv) for pk, pv in v.items()}
+                else:
+                    out[k] = v
+            return out
+
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": td["name"],
+                    "description": td.get("description", ""),
+                    "parameters": _lower_types(td.get("parameters") or {"type": "object", "properties": {}}),
+                },
+            }
+            for td in TOOL_DECLARATIONS
+        ]
+
+    def _call_groq_fallback(self, contents: List[dict]) -> dict:
+        api_key = env("GROQ_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("GROQ_API_KEY is not set for fallback.")
+        groq_model = env("GROQ_AGENT_MODEL", "llama-3.3-70b-versatile")
+        now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S %Z (%A)")
+        sys_text = f"{SYSTEM_INSTRUCTION}{self._format_long_term_memory()}\n\nCURRENT IST TIME: {now_ist}"
+        messages: List[dict] = [{"role": "system", "content": sys_text}]
+        for turn in contents:
+            role = "assistant" if turn.get("role") == "model" else "user"
+            parts = turn.get("parts") or []
+            fn_resps = [p["functionResponse"] for p in parts if "functionResponse" in p]
+            fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+            if fn_calls:
+                messages.append({
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": f"call_{i}_{fc.get('name', 'fn')}",
+                            "type": "function",
+                            "function": {
+                                "name": fc.get("name", ""),
+                                "arguments": json.dumps(fc.get("args") or {}),
+                            },
+                        }
+                        for i, fc in enumerate(fn_calls)
+                    ],
+                })
+            elif fn_resps:
+                for i, fr in enumerate(fn_resps):
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": f"call_{i}_{fr.get('name', 'fn')}",
+                        "name": fr.get("name", ""),
+                        "content": json.dumps((fr.get("response") or {}).get("result", {})),
+                    })
+            else:
+                txt = "\n".join(str(p.get("text", "")) for p in parts if "text" in p).strip()
+                if txt:
+                    messages.append({"role": role, "content": txt})
+
+        payload = {
+            "model": groq_model,
+            "messages": messages,
+            "tools": self._to_openai_tools(),
+            "tool_choice": "auto",
+            "temperature": 0.3,
+        }
+        req = urllib.request.Request(
+            "https://api.groq.com/openai/v1/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": "AlmightyAnandStudio/2.0"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            gdata = json.loads(resp.read().decode("utf-8"))
+        msg = ((gdata.get("choices") or [{}])[0].get("message")) or {}
+        out_parts: List[dict] = []
+        for tc in msg.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            try:
+                fargs = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                fargs = {}
+            out_parts.append({"functionCall": {"name": fn.get("name", ""), "args": fargs}})
+        if not out_parts and msg.get("content"):
+            out_parts.append({"text": str(msg["content"])})
+        return {"candidates": [{"content": {"role": "model", "parts": out_parts}}]}
+
     # ── Studio Tools ──────────────────────────────────────────────────
 
     def _resolve_pid(self, production_id: str) -> str:
@@ -562,6 +667,52 @@ class StudioAgent:
                 log.info(f"🚀 Started background job {job_id} (pid={proc.pid}) for '{topic}' -> {log_path}")
 
                 def _watch(p: subprocess.Popen, j: dict, lf) -> None:
+                    seen_lines = 0
+                    sent_milestones = set()
+                    lp = Path(j["log_path"])
+
+                    def _ping_milestones() -> None:
+                        nonlocal seen_lines
+                        if not self.notify_fn or not lp.exists():
+                            return
+                        try:
+                            lines = lp.read_text(encoding="utf-8", errors="replace").splitlines()
+                        except Exception:
+                            return
+                        new_lines = lines[seen_lines:]
+                        seen_lines = len(lines)
+                        for line in new_lines:
+                            msg = ""
+                            if "Voice via " in line and "voice" not in sent_milestones:
+                                sent_milestones.add("voice")
+                                msg = f"🎙️ [{j['job_id']}] Voice ready for '{j['topic']}'"
+                            elif "Rendering Remotion " in line:
+                                render_n = sum(1 for k in sent_milestones if k.startswith("render_")) + 1
+                                key = f"render_{render_n}"
+                                if key not in sent_milestones and ("attempt" not in line or render_n <= 4):
+                                    sent_milestones.add(key)
+                                    msg = f"🎬 [{j['job_id']}] Rendering video (attempt {render_n})..."
+                            elif "QA JUDGE RESULT: FAIL" in line:
+                                fail_n = sum(1 for k in sent_milestones if k.startswith("qafail_")) + 1
+                                sent_milestones.add(f"qafail_{fail_n}")
+                                msg = f"⚠️ [{j['job_id']}] QA failed on attempt {fail_n}: {line.split('QA JUDGE RESULT:')[-1].strip()}"
+                            elif "will generate FRESH images on retry" in line:
+                                retry_n = sum(1 for k in sent_milestones if k.startswith("fresh_")) + 1
+                                sent_milestones.add(f"fresh_{retry_n}")
+                                msg = f"🔄 [{j['job_id']}] Image QA failed — regenerating fresh images (attempt {retry_n + 1})..."
+                            elif "QA PASS on attempt" in line and "qapass" not in sent_milestones:
+                                sent_milestones.add("qapass")
+                                msg = f"✅ [{j['job_id']}] {line.split('QA PASS')[-1].strip(' :—')} — sending Telegram preview!"
+                            if msg:
+                                try:
+                                    self.notify_fn(msg)
+                                except Exception:
+                                    pass
+
+                    while p.poll() is None:
+                        _ping_milestones()
+                        time.sleep(5)
+                    _ping_milestones()
                     rc = p.wait()
                     lf.close()
                     j["status"] = "completed" if rc == 0 else "failed"
@@ -570,7 +721,7 @@ class StudioAgent:
                     if rc != 0:
                         tail = ""
                         try:
-                            tail = Path(j["log_path"]).read_text(encoding="utf-8", errors="replace")[-700:]
+                            tail = lp.read_text(encoding="utf-8", errors="replace")[-700:]
                         except Exception:
                             pass
                         log.error(f"Job {j['job_id']} failed:\n{tail}")
@@ -675,10 +826,26 @@ class StudioAgent:
                 results: List[dict] = []
                 seen_urls = set()
 
+                def _is_toc_like(title_s: str, url_s: str) -> bool:
+                    tl = title_s.lower()
+                    ul = url_s.lower()
+                    if any(tok in ul for tok in ("/index", "table-of-contents", "category:", "special:")):
+                        return True
+                    if any(tok in tl for tok in ("table of contents", "book index", "full index")):
+                        return True
+                    # WisdomLib book-level/parva-level index pages have no "section"/"chapter"
+                    if "wisdomlib.org/hinduism/book/" in ul and ul.endswith(".html"):
+                        if "parva" in tl and "section" not in tl and "chapter" not in tl:
+                            return True
+                    return False
+
                 def _add(title_s: str, url_s: str, src_tag: str) -> None:
-                    if url_s and url_s.startswith("http") and url_s not in seen_urls and len(results) < limit:
-                        seen_urls.add(url_s)
-                        results.append({"title": title_s, "url": url_s, "source": src_tag})
+                    if not (url_s and url_s.startswith("http") and url_s not in seen_urls and len(results) < limit):
+                        return
+                    if _is_toc_like(title_s, url_s):
+                        return
+                    seen_urls.add(url_s)
+                    results.append({"title": title_s, "url": url_s, "source": src_tag})
 
                 # 1. Local curated primary_sources in configs/topics_config.json
                 try:
@@ -778,6 +945,14 @@ class StudioAgent:
                 cfg_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 return {"ok": True, "filename": fname, "key_path": key_path, "new_value": new_val}
 
+            if name == "retry_instagram_upload":
+                from agents.telegram_bot import TelegramApprovalBot
+                pid = str(args.get("production_id") or "latest")
+                if self.dry_run:
+                    return {"ok": True, "dry_run": True, "production_id": pid}
+                ok, msg = TelegramApprovalBot().retry_instagram_upload(pid)
+                return {"ok": ok, "message": msg}
+
             if name == "check_git_status":
                 branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=str(STUDIO_ROOT)).decode().strip()
                 status = subprocess.check_output(["git", "status", "-s"], cwd=str(STUDIO_ROOT)).decode().strip()
@@ -793,6 +968,7 @@ class StudioAgent:
                 return {
                     "time_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S IST"),
                     "queue_count": len(q),
+                    "pending_ig_retries": len(_load_json(STUDIO_ROOT / "memory" / "ig_pending.json", [])),
                     "active_schedules": len(scheds),
                     "background_jobs": [j for j in self._active_jobs if j.get("status") == "running"],
                     "recent_jobs": self._active_jobs[-3:],
@@ -822,7 +998,11 @@ class StudioAgent:
 
             final_reply = ""
             for _ in range(MAX_TOOL_STEPS):
-                resp = self._call_vertex(contents)
+                try:
+                    resp = self._call_vertex(contents)
+                except Exception as ve:
+                    log.warning(f"Vertex call failed ({ve}); trying Groq fallback...")
+                    resp = self._call_groq_fallback(contents)
                 cand = (resp.get("candidates") or [{}])[0]
                 model_content = cand.get("content") or {"role": "model", "parts": []}
                 parts = model_content.get("parts") or []

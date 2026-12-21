@@ -31,6 +31,9 @@ CLI Entrypoint:
 import argparse
 import json
 import logging
+import shutil
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -96,6 +99,37 @@ class InstagramPublisher:
         except urllib.error.HTTPError as e:
             body = e.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Meta Graph API GET {path} failed (HTTP {e.code}): {body or e.reason}") from e
+
+    def _remux_for_instagram(self, video_path: Path) -> Optional[Path]:
+        """
+        Fast stream-copy remux (no video re-encode) so raw Remotion MP4s match
+        Meta's Graph API spec: AAC 128k/48kHz audio + moov atom at front (+faststart).
+        Returns path to temp file, or None if ffmpeg is unavailable/fails.
+        """
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            return None
+        tmp_path = Path(tempfile.gettempdir()) / f"ig_remux_{int(time.time())}_{video_path.name}"
+        cmd = [
+            ffmpeg, "-y", "-i", str(video_path),
+            "-c:v", "copy",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+            "-movflags", "+faststart",
+            "-loglevel", "error",
+            str(tmp_path),
+        ]
+        try:
+            subprocess.run(cmd, check=True, timeout=60)
+            if tmp_path.exists() and tmp_path.stat().st_size > 0:
+                log.info(f"⚡ Stream-copy remuxed {video_path.name} for IG spec (AAC 128k + faststart)")
+                return tmp_path
+        except Exception as e:
+            log.warning(f"IG remux skipped ({e}); using original MP4.")
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
+        return None
 
     def _upload_temp_to_gcs(self, video_path: Path) -> tuple[str, str]:
         """
@@ -203,9 +237,16 @@ class InstagramPublisher:
             )
 
         temp_blob = ""
+        remux_path: Optional[Path] = None
         try:
             if not video_url and (not video_path or not Path(video_path).exists()):
                 raise FileNotFoundError(f"Reel video not found: {video_path}")
+
+            upload_path = Path(video_path) if video_path else None
+            if upload_path and not video_url:
+                remux_path = self._remux_for_instagram(upload_path)
+                if remux_path:
+                    upload_path = remux_path
 
             use_resumable = not video_url and not self.gcs_bucket and self.graph_host == "graph.facebook.com"
             container_payload = {
@@ -216,7 +257,7 @@ class InstagramPublisher:
             }
 
             if use_resumable:
-                vp = Path(video_path)
+                vp = upload_path
                 log.info(f"📤 Creating resumable IG Reels container for @{self.username} ({vp.name}, {vp.stat().st_size / (1024*1024):.1f} MB)...")
                 container_payload["upload_type"] = "resumable"
                 container = self._post_form(f"{self.ig_user_id}/media", container_payload)
@@ -237,8 +278,8 @@ class InstagramPublisher:
                     log.info(f"Container {creation_id} accepted bytes (status={code}); continuing to publish...")
             else:
                 if not video_url:
-                    log.info(f"☁️ Uploading {Path(video_path).name} temporarily to GCS for Meta ingestion...")
-                    video_url, temp_blob = self._upload_temp_to_gcs(Path(video_path))
+                    log.info(f"☁️ Uploading {upload_path.name} temporarily to GCS for Meta ingestion...")
+                    video_url, temp_blob = self._upload_temp_to_gcs(upload_path)
                 container_payload["video_url"] = video_url
                 log.info(f"📤 Creating official IG Reels container for @{self.username}...")
                 container = self._post_form(f"{self.ig_user_id}/media", container_payload)
@@ -275,6 +316,11 @@ class InstagramPublisher:
         finally:
             if temp_blob:
                 self._delete_temp_gcs(temp_blob)
+            if remux_path:
+                try:
+                    remux_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     def publish_dry_run(self, caption: str = "") -> InstagramPublishRecord:
         log.info(f"[DRY-RUN] Would publish Reel to @{self.username} via official Meta API {self.graph_base_url}")

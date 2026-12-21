@@ -56,7 +56,32 @@ log = logging.getLogger("telegram_bot")
 
 MAX_TELEGRAM_BYTES = 48 * 1024 * 1024  # stay comfortably under Bot API 50 MB cap
 QUEUE_FILE = STUDIO_ROOT / "memory" / "publish_queue.json"
+IG_PENDING_FILE = STUDIO_ROOT / "memory" / "ig_pending.json"
 API_BASE = "https://api.telegram.org"
+
+
+def _load_ig_pending() -> list:
+    if not IG_PENDING_FILE.exists():
+        return []
+    try:
+        return json.loads(IG_PENDING_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def _save_ig_pending(items: list) -> None:
+    IG_PENDING_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = IG_PENDING_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(IG_PENDING_FILE)
+
+
+def build_retry_ig_keyboard(production_id: str) -> dict:
+    return {
+        "inline_keyboard": [
+            [{"text": "🔁 Retry Instagram Upload", "callback_data": f"retry_ig:{production_id}"}],
+        ]
+    }
 
 
 def _load_queue() -> list:
@@ -300,8 +325,8 @@ class TelegramApprovalBot:
             return False, f"❌ YouTube upload failed: {e} (kept in queue)"
 
         if env_bool("INSTAGRAM_ENABLED", False):
+            ig_caption = (item.get("description") or item.get("title") or "").replace("#Shorts", "#Reels")
             try:
-                ig_caption = (item.get("description") or item.get("title") or "").replace("#Shorts", "#Reels")
                 ig_rec = InstagramPublisher(dry_run=self.dry_run).publish_reel(
                     video_path=Path(item["video_path"]),
                     caption=ig_caption,
@@ -311,9 +336,51 @@ class TelegramApprovalBot:
             except Exception as e:
                 log.warning(f"Instagram cross-post failed for {production_id}: {e}")
                 links.append(f"⚠️ Instagram failed: {e}")
+                pending = [p for p in _load_ig_pending() if str(p.get("production_id") or "") != production_id]
+                pending.append({
+                    "production_id": production_id,
+                    "title": item.get("title") or production_id,
+                    "video_path": str(item.get("video_path") or ""),
+                    "caption": ig_caption,
+                    "youtube_url": links[0] if links else "",
+                    "last_error": str(e)[:500],
+                    "failed_at": datetime.now(timezone.utc).isoformat(),
+                })
+                _save_ig_pending(pending)
 
         msg = f"✅ APPROVED & PUBLISHED: {item.get('title')}\n" + "\n".join(links)
         return True, msg
+
+    def retry_instagram_upload(self, production_id: str = "latest") -> Tuple[bool, str]:
+        """Retry a failed Instagram cross-post saved in memory/ig_pending.json."""
+        pending = _load_ig_pending()
+        if not pending:
+            return False, "📭 No failed Instagram uploads waiting to retry."
+        if production_id == "latest":
+            idx, entry = len(pending) - 1, pending[-1]
+        else:
+            idx, entry = _find_queue_item(pending, production_id)
+        if not entry:
+            return False, f"No pending Instagram upload found for `{production_id}`."
+        pid = str(entry.get("production_id") or "")
+        vp = Path(str(entry.get("video_path") or ""))
+        if not vp.exists():
+            return False, f"❌ Video file missing for `{pid}`: {vp}"
+        try:
+            ig_rec = InstagramPublisher(dry_run=self.dry_run).publish_reel(
+                video_path=vp,
+                caption=str(entry.get("caption") or entry.get("title") or ""),
+            )
+            pending.pop(idx)
+            _save_ig_pending(pending)
+            link = ig_rec.permalink or ig_rec.media_id
+            return True, f"✅ Instagram Retry Published: {entry.get('title')}\n📸 Instagram: {link}"
+        except Exception as e:
+            entry["last_error"] = str(e)[:500]
+            entry["failed_at"] = datetime.now(timezone.utc).isoformat()
+            pending[idx] = entry
+            _save_ig_pending(pending)
+            return False, f"⚠️ Instagram retry failed again for {entry.get('title')}: {e}"
 
     def reject_item(self, production_id: str) -> Tuple[bool, str]:
         q = _load_queue()
@@ -353,7 +420,16 @@ class TelegramApprovalBot:
                 _, reply = self.approve_and_publish(pid)
                 if msg_id:
                     self.edit_caption(msg_id, reply, chat_id=chat_id)
-                self.send_message(reply, chat_id=chat_id)
+                markup = build_retry_ig_keyboard(pid) if "⚠️ Instagram failed:" in reply else None
+                self.send_message(reply, reply_markup=markup, chat_id=chat_id)
+                return reply
+
+            if data.startswith("retry_ig:"):
+                pid = data.split(":", 1)[1]
+                self.answer_callback(cb_id, "Retrying Instagram upload...")
+                ok, reply = self.retry_instagram_upload(pid)
+                markup = None if ok else build_retry_ig_keyboard(pid)
+                self.send_message(reply, reply_markup=markup, chat_id=chat_id)
                 return reply
 
             if data.startswith("reject:"):

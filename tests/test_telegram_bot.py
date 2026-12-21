@@ -66,3 +66,21 @@ def test_authorized_approve_and_reject(tmp_path, monkeypatch):
     })
     assert "REJECTED" in out2
     assert (tmp_path / "rejected" / "v.mp4").exists()
+
+
+def test_retry_instagram_upload_flow(tmp_path, monkeypatch):
+    ig_file = tmp_path / "ig_pending.json"
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"mp4")
+    ig_file.write_text(json.dumps([
+        {"production_id": "p_ig", "title": "Karna Part 4", "video_path": str(video), "caption": "cap"},
+    ]))
+    monkeypatch.setattr(telegram_bot, "IG_PENDING_FILE", ig_file)
+
+    kb = telegram_bot.build_retry_ig_keyboard("p_ig")
+    assert kb["inline_keyboard"][0][0]["callback_data"] == "retry_ig:p_ig"
+
+    bot = TelegramApprovalBot(token="tok", chat_id="111", dry_run=True)
+    ok, msg = bot.retry_instagram_upload("p_ig")
+    assert ok and "Instagram Retry Published" in msg
+    assert json.loads(ig_file.read_text()) == []
