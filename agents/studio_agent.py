@@ -500,11 +500,14 @@ class StudioAgent:
                 style = str(args.get("style") or "anime").strip()
                 if not topic:
                     return {"ok": False, "error": "topic is required"}
+                if not source_url:
+                    return {
+                        "ok": False,
+                        "error": "source_url is required for grounded production. Call search_primary_sources first and pass one or more comma-separated URLs.",
+                    }
                 if self.dry_run:
-                    return {"ok": True, "dry_run": True, "topic": topic, "style": style}
-                cmd = [sys.executable, "-m", "agents.orchestrator", "--run-once", "--topic", topic]
-                if source_url:
-                    cmd.extend(["--source-url", source_url])
+                    return {"ok": True, "dry_run": True, "topic": topic, "source_url": source_url, "style": style}
+                cmd = [sys.executable, "-m", "agents.orchestrator", "--run-once", "--topic", topic, "--source-url", source_url]
                 env_map = dict(__import__("os").environ)
                 env_map["VISUAL_STYLE"] = style
                 if args.get("words_target"):
@@ -515,27 +518,48 @@ class StudioAgent:
                 if args.get("extra_instructions"):
                     env_map["OVERRIDE_EXTRA_INSTRUCTIONS"] = str(args["extra_instructions"]).strip()
                 job_id = f"job_{uuid.uuid4().hex[:6]}"
+                logs_dir = STUDIO_ROOT / "logs"
+                logs_dir.mkdir(parents=True, exist_ok=True)
+                log_path = logs_dir / f"{job_id}.log"
+                log_file = open(log_path, "wb")
                 proc = subprocess.Popen(
                     cmd,
                     cwd=str(STUDIO_ROOT),
                     env=env_map,
-                    stdout=subprocess.PIPE,
+                    stdout=log_file,
                     stderr=subprocess.STDOUT,
                 )
-                job = {"job_id": job_id, "topic": topic, "style": style, "pid": proc.pid, "started_at": datetime.now(IST).isoformat(), "status": "running"}
+                job = {
+                    "job_id": job_id,
+                    "topic": topic,
+                    "source_url": source_url,
+                    "style": style,
+                    "pid": proc.pid,
+                    "log_path": str(log_path),
+                    "started_at": datetime.now(IST).isoformat(),
+                    "status": "running",
+                }
                 self._active_jobs.append(job)
+                log.info(f"🚀 Started background job {job_id} (pid={proc.pid}) for '{topic}' -> {log_path}")
 
-                def _watch(p: subprocess.Popen, j: dict) -> None:
-                    out, _ = p.communicate()
-                    rc = p.returncode
+                def _watch(p: subprocess.Popen, j: dict, lf) -> None:
+                    rc = p.wait()
+                    lf.close()
                     j["status"] = "completed" if rc == 0 else "failed"
                     j["exit_code"] = rc
-                    if rc != 0 and self.notify_fn:
-                        tail = (out or b"").decode("utf-8", errors="replace")[-600:]
-                        self.notify_fn(f"❌ Video job `{j['job_id']}` failed for '{j['topic']}' (exit {rc}):\n{tail}")
+                    log.info(f"🏁 Background job {j['job_id']} finished rc={rc} ({j['topic']})")
+                    if rc != 0:
+                        tail = ""
+                        try:
+                            tail = Path(j["log_path"]).read_text(encoding="utf-8", errors="replace")[-700:]
+                        except Exception:
+                            pass
+                        log.error(f"Job {j['job_id']} failed:\n{tail}")
+                        if self.notify_fn:
+                            self.notify_fn(f"❌ Video job `{j['job_id']}` failed for '{j['topic']}' (exit {rc}):\n{tail}")
 
-                threading.Thread(target=_watch, args=(proc, job), daemon=True).start()
-                return {"ok": True, "job_id": job_id, "topic": topic, "style": style, "status": "started_in_background", "note": "When QA passes, orchestrator will auto-send the Telegram preview with Approve/Reject buttons."}
+                threading.Thread(target=_watch, args=(proc, job, log_file), daemon=True).start()
+                return {"ok": True, "job_id": job_id, "topic": topic, "source_url": source_url, "style": style, "log_path": str(log_path), "status": "started_in_background", "note": "When QA passes, orchestrator will auto-send the Telegram preview with Approve/Reject buttons."}
 
             if name == "send_video_preview":
                 from agents.telegram_bot import TelegramApprovalBot
@@ -627,28 +651,84 @@ class StudioAgent:
                 return self._forget(str(args.get("key") or ""))
 
             if name == "search_primary_sources":
-                import re as _re
                 q_str = str(args.get("query") or "").strip()
                 limit = max(1, min(10, int(args.get("limit") or 5)))
                 results: List[dict] = []
-                # Prefer non-Wikipedia authoritative sites via DuckDuckGo HTML lite endpoint
-                ddg_url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": q_str})
+                seen_urls = set()
+
+                def _add(title_s: str, url_s: str, src_tag: str) -> None:
+                    if url_s and url_s.startswith("http") and url_s not in seen_urls and len(results) < limit:
+                        seen_urls.add(url_s)
+                        results.append({"title": title_s, "url": url_s, "source": src_tag})
+
+                # 1. Local curated primary_sources in configs/topics_config.json
                 try:
-                    req = urllib.request.Request(ddg_url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"})
-                    with urllib.request.urlopen(req, timeout=12) as resp:
-                        html = resp.read().decode("utf-8", errors="replace")
-                    for href, title_raw in _re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', html, _re.S):
-                        real = href
-                        if "uddg=" in href:
-                            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
-                            real = parsed.get("uddg", [href])[0]
-                        title_clean = _re.sub(r"<[^>]+>", "", title_raw).strip()
-                        if real.startswith("http") and "duckduckgo.com" not in real:
-                            results.append({"title": title_clean, "url": real})
-                        if len(results) >= limit:
-                            break
-                except Exception as e:
-                    log.warning(f"search_primary_sources DDG error: {e}")
+                    tcfg = json.loads((STUDIO_ROOT / "configs" / "topics_config.json").read_text(encoding="utf-8"))
+                    q_words = {w for w in q_str.lower().split() if len(w) > 3}
+                    for entry in tcfg.get("primary_sources") or []:
+                        title_e = str(entry.get("title") or "")
+                        if any(w in title_e.lower() for w in q_words):
+                            for u in str(entry.get("url") or "").split(","):
+                                _add(title_e, u.strip(), str(entry.get("source") or "curated_primary"))
+                except Exception:
+                    pass
+
+                # 2. Vertex AI Google Search grounding (works reliably from GCP datacenter IPs)
+                if len(results) < limit and self.project:
+                    tok = self._token()
+                    if tok:
+                        try:
+                            host = "aiplatform.googleapis.com" if self.location == "global" else f"{self.location}-aiplatform.googleapis.com"
+                            s_url = f"https://{host}/v1/projects/{self.project}/locations/{self.location}/publishers/google/models/{self.model}:generateContent"
+                            payload = {
+                                "contents": [{"role": "user", "parts": [{"text": f"Find authoritative primary sources (prefer WisdomLib, Wikisource, Britannica, research sites over Wikipedia) for: {q_str}"}]}],
+                                "tools": [{"googleSearch": {}}],
+                            }
+                            req = urllib.request.Request(
+                                s_url,
+                                data=json.dumps(payload).encode("utf-8"),
+                                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                            )
+                            with urllib.request.urlopen(req, timeout=30) as resp:
+                                sdata = json.loads(resp.read().decode("utf-8"))
+                            chunks = (sdata.get("candidates") or [{}])[0].get("groundingMetadata", {}).get("groundingChunks") or []
+                            for ch in chunks:
+                                web = ch.get("web") or {}
+                                uri = str(web.get("uri") or "")
+                                wtitle = str(web.get("title") or q_str)
+                                if not uri:
+                                    continue
+                                # Resolve Google grounding redirect URL so source_fetcher gets the direct page
+                                if "vertexaisearch.cloud.google.com/grounding-api-redirect" in uri:
+                                    try:
+                                        r_req = urllib.request.Request(uri, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+                                        with urllib.request.urlopen(r_req, timeout=8) as rr:
+                                            uri = rr.geturl()
+                                    except Exception:
+                                        try:
+                                            r_req = urllib.request.Request(uri, headers={"User-Agent": "Mozilla/5.0"})
+                                            with urllib.request.urlopen(r_req, timeout=8) as rr:
+                                                uri = rr.geturl()
+                                        except Exception:
+                                            continue
+                                _add(wtitle, uri, "vertex_google_search")
+                        except Exception as e:
+                            log.warning(f"search_primary_sources Vertex grounding error: {e}")
+
+                # 3. Wikipedia OpenSearch API fallback (never blocked on GCP IPs)
+                if len(results) < limit:
+                    try:
+                        wp_url = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode({
+                            "action": "opensearch", "search": q_str, "limit": limit, "namespace": 0, "format": "json"
+                        })
+                        req = urllib.request.Request(wp_url, headers={"User-Agent": "AlmightyAnandStudio/2.0"})
+                        with urllib.request.urlopen(req, timeout=10) as resp:
+                            wdata = json.loads(resp.read().decode("utf-8"))
+                        for wtitle, wlink in zip(wdata[1], wdata[3]):
+                            _add(wtitle, wlink, "wikipedia_search")
+                    except Exception as e:
+                        log.warning(f"search_primary_sources Wikipedia fallback error: {e}")
+
                 return {"query": q_str, "count": len(results), "results": results}
 
             if name == "get_config":
