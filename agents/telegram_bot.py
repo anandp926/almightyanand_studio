@@ -76,6 +76,15 @@ def _save_ig_pending(items: list) -> None:
     tmp.replace(IG_PENDING_FILE)
 
 
+def _token_expiry_hint(platform: str, err: Exception) -> str:
+    msg = str(err).lower()
+    if any(k in msg for k in ("invalid_grant", "token has been expired", "session has expired", "error validating access token", '"code":190', "code: 190", "api access blocked", "5258005")):
+        if platform == "youtube":
+            return "\n🔑 YouTube token expired/revoked — please re-auth `configs/youtube_token.json`."
+        return "\n🔑 Instagram token expired or blocked — please send a fresh `IG_ACCESS_TOKEN` (or clear Meta verification)."
+    return ""
+
+
 def build_retry_ig_keyboard(production_id: str) -> dict:
     return {
         "inline_keyboard": [
@@ -322,7 +331,7 @@ class TelegramApprovalBot:
             q = _load_queue()
             q.insert(0, item)
             _save_queue(q)
-            return False, f"❌ YouTube upload failed: {e} (kept in queue)"
+            return False, f"❌ YouTube upload failed: {e}{_token_expiry_hint('youtube', e)} (kept in queue)"
 
         if env_bool("INSTAGRAM_ENABLED", False):
             ig_caption = (item.get("description") or item.get("title") or "").replace("#Shorts", "#Reels")
@@ -335,7 +344,7 @@ class TelegramApprovalBot:
                     links.append(f"📸 Instagram: {ig_rec.permalink}")
             except Exception as e:
                 log.warning(f"Instagram cross-post failed for {production_id}: {e}")
-                links.append(f"⚠️ Instagram failed: {e}")
+                links.append(f"⚠️ Instagram failed: {e}{_token_expiry_hint('instagram', e)}")
                 pending = [p for p in _load_ig_pending() if str(p.get("production_id") or "") != production_id]
                 pending.append({
                     "production_id": production_id,
@@ -380,7 +389,7 @@ class TelegramApprovalBot:
             entry["failed_at"] = datetime.now(timezone.utc).isoformat()
             pending[idx] = entry
             _save_ig_pending(pending)
-            return False, f"⚠️ Instagram retry failed again for {entry.get('title')}: {e}"
+            return False, f"⚠️ Instagram retry failed again for {entry.get('title')}: {e}{_token_expiry_hint('instagram', e)}"
 
     def reject_item(self, production_id: str) -> Tuple[bool, str]:
         q = _load_queue()
