@@ -220,7 +220,7 @@ def test_assemble_times_scenes_to_voice_retries_with_new_seeds_and_cleans_up(stu
 
     seen_salts, planned = [], {}
 
-    def fake_dispatch(shot_cards, production_id, seed_salt=0):
+    def fake_dispatch(shot_cards, production_id, seed_salt=0, **kwargs):
         seen_salts.append(seed_salt)
         scenes = media_dispatcher.work_dir(production_id) / "scenes"
         scenes.mkdir(parents=True, exist_ok=True)

@@ -23,7 +23,7 @@ log = logging.getLogger("source_fetcher")
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AlmightyAnandStudio/2.0 (+source-grounding)"
 MAX_DOWNLOAD_BYTES = 1_500_000
-MAX_CONTEXT_CHARS = 6000
+MAX_CONTEXT_CHARS = 8500
 
 _SKIP_TAGS = {"script", "style", "noscript", "nav", "footer", "header", "aside", "form", "svg", "button", "select", "iframe"}
 _BLOCK_TAGS = {"p", "li", "h1", "h2", "h3", "h4", "blockquote", "div", "section", "article", "br", "td", "tr", "ul", "ol"}
@@ -118,9 +118,12 @@ def build_source_context(title: str, summary: str = "", source_url: str = "", fe
     if summary_text and summary_text.strip().lower() != (title or "").strip().lower():
         parts.append(summary_text)
     if fetch and source_url:
-        article = fetch_article_text(source_url)
-        if article:
-            parts.append(article)
+        urls = [u.strip() for u in str(source_url).split(",") if u.strip()]
+        per_url_cap = max(2500, MAX_CONTEXT_CHARS // max(1, len(urls)))
+        for url in urls:
+            article = fetch_article_text(url)
+            if article:
+                parts.append(article[:per_url_cap])
     context = "\n".join(parts).strip()
     return context[:MAX_CONTEXT_CHARS]
 

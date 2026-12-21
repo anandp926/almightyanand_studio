@@ -579,7 +579,13 @@ class EditorFFmpeg:
                     scene_images.append(dst)
             else:
                 try:
-                    scene_images = self.dispatcher.dispatch_media(shot_cards, production_id, seed_salt=attempt - 1)
+                    scene_images = self.dispatcher.dispatch_media(
+                        shot_cards,
+                        production_id,
+                        seed_salt=attempt - 1,
+                        character_bible=script_data.get("character_bible"),
+                        category=category,
+                    )
                 except Exception as media_err:
                     if not use_remotion:
                         raise

@@ -32,6 +32,8 @@ import argparse
 import json
 import logging
 import re
+import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -54,7 +56,7 @@ log = logging.getLogger("script_director")
 LLM_MODEL = "openai/gpt-oss-120b"
 MIN_CLAIMS = 2
 MIN_QUOTE_WORDS = 4
-MAX_GROUNDING_ATTEMPTS = 2
+MAX_GROUNDING_ATTEMPTS = 3
 DEFAULT_SCRIPT_WORDS = 80
 SERIES_PATH = STUDIO_ROOT / "configs" / "series.json"
 CHARACTER_PATH = STUDIO_ROOT / "configs" / "character.json"
@@ -386,9 +388,18 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
             continue
         quote = str(claim.get("source_quote") or "")
         quote_norm = _normalize_for_match(quote)
+        frags = [
+            _normalize_for_match(f)
+            for f in re.split(r"\.{2,}|…", quote)
+            if len(_normalize_for_match(f).split()) >= 2
+        ]
+        verbatim_ok = (
+            quote_norm in source_norm
+            or (len(frags) >= 2 and all(f in source_norm for f in frags))
+        )
         if len(quote_norm.split()) < MIN_QUOTE_WORDS:
             problems.append(f"claim {i}: source_quote is shorter than {MIN_QUOTE_WORDS} words")
-        elif quote_norm not in source_norm:
+        elif not verbatim_ok:
             problems.append(f"claim {i}: source_quote is not verbatim from the source: \"{quote[:120]}\"")
         else:
             valid_claims += 1
@@ -532,6 +543,67 @@ class ScriptDirector:
                 return json.loads(content[start : end + 1])
             raise
 
+    @staticmethod
+    def _get_vertex_token() -> Optional[str]:
+        try:
+            import google.auth
+            from google.auth.transport.requests import Request as GoogleAuthRequest
+
+            creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+            creds.refresh(GoogleAuthRequest())
+            if creds.token:
+                return creds.token
+        except Exception:
+            pass
+        gcloud = shutil.which("gcloud") or str(Path.home() / "google-cloud-sdk" / "bin" / "gcloud")
+        if Path(gcloud).exists():
+            try:
+                tok = subprocess.check_output(
+                    [gcloud, "auth", "print-access-token"],
+                    stderr=subprocess.DEVNULL,
+                    timeout=15,
+                ).decode("utf-8").strip()
+                if tok:
+                    return tok
+            except Exception:
+                pass
+        return None
+
+    def _call_vertex_gemini(self, prompt: str) -> Optional[dict]:
+        """Primary cloud LLM via Vertex AI (uses GCP billing directly, no AI Studio 429/503 or 8k TPM cap)."""
+        project = env("GCP_PROJECT_ID", "")
+        if not project or not env_bool("VERTEX_SCRIPT_ENABLED", True):
+            return None
+        tok = self._get_vertex_token()
+        if not tok:
+            return None
+        model = env("VERTEX_SCRIPT_MODEL", "gemini-3-flash-preview")
+        loc = env("VERTEX_SCRIPT_LOCATION", "global")
+        host = "aiplatform.googleapis.com" if loc == "global" else f"{loc}-aiplatform.googleapis.com"
+        url = f"https://{host}/v1/projects/{project}/locations/{loc}/publishers/google/models/{model}:generateContent"
+        v_payload = {
+            "systemInstruction": {"parts": [{"text": self._system_prompt()}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.45},
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(v_payload).encode("utf-8"),
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                gdata = json.loads(resp.read().decode("utf-8"))
+            content = gdata["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if content.startswith("```"):
+                content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.DOTALL).strip()
+            result = json.loads(content)
+            log.info(f"✅ LLM response received via Vertex AI ({model})")
+            return result
+        except Exception as e:
+            log.warning(f"Vertex AI script ({model}) call failed: {e}")
+            return None
+
     def call_live_llm(self, prompt: str) -> dict:
         payload = {
             "model": LLM_MODEL,
@@ -566,6 +638,11 @@ class ScriptDirector:
             except Exception as e:
                 log.info(f"OmniRoute attempt {attempt} failed ({e}), falling back...")
                 break
+
+        # 1b. Vertex AI Gemini (primary reliable cloud LLM on billed GCP_PROJECT_ID)
+        vertex_result = self._call_vertex_gemini(prompt)
+        if isinstance(vertex_result, dict):
+            return vertex_result
 
         # 2. Gemini direct (uses GEMINI_API_KEY or GOOGLE_API_KEY)
         if self.gemini_key:
@@ -603,7 +680,7 @@ class ScriptDirector:
         groq_payload = {
             **payload,
             "model": env("GROQ_MODEL", LLM_MODEL),
-            "max_tokens": 3500,
+            "max_tokens": 6000,
             "reasoning_effort": "low",
         }
         for attempt in range(1, 4):
@@ -735,14 +812,14 @@ HOOK STRUCTURES THAT HAVE WORKED FOR THIS PILLAR (adapt the rhythm only; never r
 - Use only facts from the SOURCE MATERIAL. Digits only for figures that appear there.
 - NEVER mention company spokespeople, CEO/executive names, or PR/interview sources.
 - Start short_01_script_hinglish with a punchy curiosity-gap question or hook (not a flat statement).
-- Write in simple, conversational 5th-grade Hinglish—avoid dense academic jargon, obscure scientific terms, or boring decimal stats. Tell the complete story naturally without rushing.
+- Write in simple, natural, grammatically correct spoken Hinglish (no invented words like "balda", no wrong Hindi gender like "ki din"). Avoid dense academic jargon.
 - STRICT HINGLISH ONLY: NEVER write a full English sentence (like "He is seated on a lotus..."). Every single sentence must use Hindi grammar/verbs in Roman script (e.g. "Woh ek kamal par baithe hain...").
-- Tell a complete, gripping 50-70 second story (14 to 16 scene_cues, 200-260 words total) without rushing.
-- FULL CAST & CREW: Design 2-4 distinct characters in `character_bible` (hero, rival/antagonist, mentor, or witness—each with distinct `outfitColor`, `accentColor`, `hairStyle`, `crownType`, `robeStyle`, and `prop`). Use `two_shot` and `split_reveal` scenes with 2-3 characters interacting on screen (never repeat the exact same single character pose across every cut; vary `shot_type`, `pose`, and `expression`).
+- Tell a rich, complete {">45-58 second" if category == "mythic" else "30-50 second"} story: aim for {"12 to 15" if category == "mythic" else "9 to 12"} crisp `scene_cues` (~3.5-4.0s per cut, matching {lo}-{hi} words total) — build tension, give authentic epic detail, and NEVER rush into a 15-20s clip!
+- FULL CAST & CREW: Design 2-4 distinct characters in `character_bible` (hero, rival/antagonist, mentor, or witness—each with locked skin tone, hair, era-accurate Indian outfit/armor, colors, and signature prop; NO Western elf ears or random horned demons unless specified in source). Vary `shot_type`, `pose`, and `expression` across consecutive cuts.
 - For pure object/atmosphere shots (`object_closeup`), use `characters: []` with a non-"none" `focalObject` (`lingam_of_fire`, `chakra_wheel`, `scales_of_karma`, `brain_network`) and `lightingElement`.
-- Sentences of 6-10 words with '...' pauses for natural TTS delivery.
-- MID-VIDEO PATTERN INTERRUPT (fixes middle drop-off): Around scene 6-8, drop a sharp curiosity twist (e.g. "Lekin asli raaz toh abhi baaki hai..." or "Par yahan sabse bada twist aata hai...") with a dramatic `shake_zoom` + `split_reveal` cut.
-- SERIALIZED SUBSCRIBE HOOK: End with an open-loop cliffhanger or Part-2 tease that invites viewers to subscribe for the next episode (e.g. "...iska agla raaz aur bhi gehra hai, Part 2 miss na ho isliye abhi Subscribe karo!").
+- Sentences of 5-9 words with '...' pauses for natural TTS delivery.
+- MID-VIDEO PATTERN INTERRUPT (fixes middle drop-off): Around the midpoint (scene 4-5), drop a sharp curiosity twist (e.g. "Lekin asli raaz toh abhi baaki hai..." or "Par yahan sabse bada twist aata hai...") with a dramatic `shake_zoom` + `split_reveal` cut.
+- SERIALIZED SUBSCRIBE HOOK: End with a sharp spoken open-loop cliffhanger inviting viewers to subscribe for the next part (matching the actual episode number if this is Part 3 -> tease Part 4; otherwise say "agla part miss na ho isliye abhi Subscribe karo!").
 - VISUAL VARIETY: Vary `backdrop`, `lightingElement`, `shot_type`, and characters across consecutive scenes so no two back-to-back shots look identical.
 - Order scene_cues 1-to-1 with the narration. Never request text, logos, signs, or UI screens in visual_prompt.
 {voice_rule}
@@ -768,8 +845,8 @@ Return valid JSON with:
 ],
 {claims_spec}"scene_cues": [
   {{
-    "overlay_text": "2-4 word title banner",
-    "badge_text": "1-2 word badge (e.g. AI SHIFT, ALERT, UPDATE)",
+    "overlay_text": "2-4 word cinematic Hinglish/English title banner matching this exact beat (no generic labels like 'Birth' or 'Update')",
+    "badge_text": "1-2 word badge matching the pillar ({'ITIHAS, MYTH, TWIST, RAHASYA, YUDDH' if category == 'mythic' else 'RAHASYA, CLUE, TWIST, MYSTERY' if category == 'mystery' else 'MIND, FACT, TWIST, PSYCH' if category == 'psychology' else 'ALERT, RULE, FACT, UPDATE'})",
     "speaker": {speaker_field},
     "role": "hook" for the first cue, "reveal" for the cue that delivers the key fact, "cta" for the last cue, otherwise "build",
     "visual_prompt": "Cinematic physical scene, objects, lighting and characters ONLY",
@@ -808,7 +885,7 @@ Return valid JSON with:
     "narration_cue": "Exact sentence(s) from short_01_script_hinglish for this cut, Roman script",
     "tts_text": "The SAME sentence(s) for the voice engine in 100% Devanagari script: write every Hindi word in Devanagari AND transliterate English words, names, and acronyms phonetically into Devanagari (e.g. 'G20' -> 'जी ट्वेंटी', 'control' -> 'कंट्रोल', 'AI' -> 'एआई') so the Hindi voice never glitches on Latin letters."
   }}
-] (8 to 14 scene cues that together cover the complete story in order—take as many cues as needed to narrate the full story cleanly)
+] ({"12 to 15" if category == "mythic" else "9 to 12"} scene cues that together cover the complete story with rich detail and steady cinematic cuts)
 """
 
     def build_transformative_package(
@@ -824,7 +901,7 @@ Return valid JSON with:
         """
         title = topic_data.get("title", "")
         category = topic_data.get("category", "technology")
-        source_context = (topic_data.get("source_context") or "").strip()[:3500]
+        source_context = (topic_data.get("source_context") or "").strip()[:8500]
         if not title:
             raise ValueError("Cannot formulate script: topic title is empty.")
         if not source_context and not allow_ungrounded:
@@ -894,8 +971,27 @@ Return valid JSON with:
                     for idx, c in enumerate(cues_check, 1)
                     if not validate_tts_text(normalize_tts_devanagari(str(c.get("tts_text") or "")), str(c.get("narration_cue") or ""))
                 ]
-                if bad_cues or bad_tts:
-                    problems = (bad_cues + bad_tts)[:3]
+                bad_meta = []
+                _banned_overlays = {"subscribe hook", "hook", "cta", "outro", "intro", "modern shock", "subscribe", "part 1", "part 2"}
+                for idx, c in enumerate(cues_check, 1):
+                    ov = str(c.get("overlay_text") or "").strip().lower()
+                    if ov in _banned_overlays:
+                        bad_meta.append(f"scene {idx}: overlay_text '{c.get('overlay_text')}' is a meta-label; replace with a cinematic story title.")
+                    if category == "mythic":
+                        blob = (str(c.get("narration_cue") or "") + " " + str(c.get("visual_prompt") or "")).lower()
+                        for bad_w in ("modern science", "hologram", "tablet", "ipad", "subscribe button", "smartphone", "ui screen"):
+                            if bad_w in blob:
+                                bad_meta.append(f"scene {idx}: remove anachronistic '{bad_w}' from mythic epic story/visual_prompt.")
+                                break
+                if category == "mythic":
+                    total_words = len(" ".join(str(c.get("narration_cue") or "") for c in cues_check).split())
+                    if len(cues_check) < 10 or total_words < 130:
+                        bad_meta.append(
+                            f"mythic story is too short ({len(cues_check)} cues, {total_words} words); "
+                            "deliver 12 to 15 vivid scene_cues and 150-190 words (>45-58s runtime) covering the FULL climax from the source."
+                        )
+                if bad_cues or bad_tts or bad_meta:
+                    problems = (bad_meta + bad_cues + bad_tts)[:4]
             if not problems:
                 break
             for prob in problems:
@@ -933,15 +1029,26 @@ Return valid JSON with:
                 tts_kept += 1
             else:
                 tts_text = ""
+            raw_badge = str(cue.get("badge_text") or "").strip().upper()
+            _default_badges = {
+                "mythic": {"hook": "ITIHAS", "build": "MYTH", "reveal": "TWIST", "cta": "RAHASYA"},
+                "mystery": {"hook": "RAHASYA", "build": "CLUE", "reveal": "TWIST", "cta": "MYSTERY"},
+                "psychology": {"hook": "MIND", "build": "FACT", "reveal": "TWIST", "cta": "PSYCH"},
+            }
+            _news_badges = {"", "UPDATE", "ALERT", "AI SHIFT", "BREAKING", "TRENDING", "NEWS"}
+            if category in _default_badges and raw_badge in _news_badges:
+                badge_text = _default_badges[category].get(role, "MYTH")
+            else:
+                badge_text = raw_badge or ("ITIHAS" if category == "mythic" else "UPDATE")
             shot_cards.append(asdict(ShotCard(
                 shot_index=i,
-                duration_seconds=3.5,
+                duration_seconds=2.8,
                 style_preset=chosen_style,
                 camera_angle=f"Angle {i}",
                 visual_prompt=str(cue.get("visual_prompt") or "Cinematic abstract technology scene").strip(),
                 narration_cue=narration_cue,
                 overlay_text=str(cue.get("overlay_text") or f"SHOT {i}").strip(),
-                badge_text=str(cue.get("badge_text") or "UPDATE").strip().upper(),
+                badge_text=badge_text,
                 speaker=speaker,
                 role=role,
                 tts_text=tts_text,

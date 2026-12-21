@@ -444,6 +444,40 @@ class TrendScout:
                 candidates.append(cand)
         return candidates
 
+    def fetch_primary_sources(self, max_fetch: int = 4) -> List[TopicCandidate]:
+        """Fetch curated non-Wikipedia primary epic sources (WisdomLib KMG Mahabharata, etc.)."""
+        try:
+            data = json.loads(TOPICS_CONFIG_PATH.read_text(encoding="utf-8"))
+            items = data.get("primary_sources") or []
+        except Exception:
+            return []
+        candidates: List[TopicCandidate] = []
+        for entry in items:
+            if len(candidates) >= max_fetch:
+                break
+            title = str(entry.get("title") or "").strip()
+            url = str(entry.get("url") or "").strip()
+            source = str(entry.get("source") or "primary_epic").strip()
+            pillar = str(entry.get("pillar") or "mythic").strip()
+            if not title or not url or (self.pillars is not None and pillar not in self.pillars):
+                continue
+            seen, _ = self.memory.is_topic_seen(title)
+            if seen:
+                continue
+            cand = self._candidate_from_item(
+                title=title,
+                link=url,
+                summary=f"Primary epic source ({source}): {title}",
+                published="",
+                source=source,
+                default_category=pillar,
+                direct_link=True,
+                virality=9.0,
+            )
+            if cand:
+                candidates.append(cand)
+        return candidates
+
     def fetch_wikipedia_topics(self, max_fetch: int = 6) -> List[TopicCandidate]:
         """Fetch evergreen Mythology/History topics from Wikipedia REST summary API."""
         try:
@@ -500,6 +534,7 @@ class TrendScout:
         log.info("🔍 Scouting live trends across publisher feeds, Google News India & Google Trends India...")
         pool: List[TopicCandidate] = []
         pool.extend(self.fetch_direct_feeds())
+        pool.extend(self.fetch_primary_sources())
         pool.extend(self.fetch_wikipedia_topics())
         pool.extend(self.fetch_google_trends_india())
         pool.extend(self.fetch_google_news_india())

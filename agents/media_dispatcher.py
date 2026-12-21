@@ -26,6 +26,8 @@ import io
 import json
 import logging
 import re
+import shutil
+import subprocess
 import tempfile
 import time
 import urllib.parse
@@ -96,6 +98,12 @@ class MediaDispatcher:
         self.dry_run = dry_run
         self.gpu_enabled = env_bool("GPU_CONTROLLER_ENABLED", False)
         self.opengenai_url = env("OPENGENAI_URL", "http://10.128.0.3:8091")
+        self.gcp_project = env("GCP_PROJECT_ID", "")
+        self.vertex_image_enabled = env_bool("VERTEX_IMAGE_ENABLED", bool(self.gcp_project))
+        self.vertex_image_model = env("VERTEX_IMAGE_MODEL", "gemini-2.5-flash-image")
+        self.vertex_image_location = env("VERTEX_IMAGE_LOCATION", "global")
+        self._vertex_token: Optional[str] = None
+        self._vertex_token_expiry: float = 0.0
         self.hf_token = env("HF_TOKEN", "")
         self.pollinations_key = env("POLLINATIONS_API_KEY", "")
         self.pexels_key = env("PEXELS_API_KEY", "")
@@ -138,6 +146,94 @@ class MediaDispatcher:
         except Exception as e:
             log.info(f"Open-Gen-AI call failed ({e}); disabling it for this run.")
         self._gpu_usable = False
+        return None
+
+    def _get_vertex_access_token(self) -> Optional[str]:
+        """Fetch and cache a GCP OAuth token (ADC first, then local gcloud CLI)."""
+        if self._vertex_token and time.time() < self._vertex_token_expiry:
+            return self._vertex_token
+        try:
+            import google.auth
+            from google.auth.transport.requests import Request as GoogleAuthRequest
+
+            creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+            creds.refresh(GoogleAuthRequest())
+            if creds.token:
+                self._vertex_token = creds.token
+                self._vertex_token_expiry = time.time() + 3000
+                return self._vertex_token
+        except Exception as e:
+            log.debug(f"Vertex ADC unavailable ({e}); trying gcloud CLI...")
+
+        gcloud = shutil.which("gcloud") or str(Path.home() / "google-cloud-sdk" / "bin" / "gcloud")
+        if Path(gcloud).exists():
+            try:
+                tok = subprocess.check_output(
+                    [gcloud, "auth", "print-access-token"],
+                    stderr=subprocess.DEVNULL,
+                    timeout=15,
+                ).decode("utf-8").strip()
+                if tok:
+                    self._vertex_token = tok
+                    self._vertex_token_expiry = time.time() + 3000
+                    return tok
+            except Exception as e:
+                log.warning(f"Vertex gcloud token fetch failed: {e}")
+        return None
+
+    def _generate_vertex_image(self, prompt: str) -> Optional[bytes]:
+        """Generate a 9:16 image via Vertex AI Gemini image model (billed to GCP project)."""
+        if not self.vertex_image_enabled or not self.gcp_project:
+            return None
+        tok = self._get_vertex_access_token()
+        if not tok:
+            return None
+        loc = self.vertex_image_location
+        host = "aiplatform.googleapis.com" if loc == "global" else f"{loc}-aiplatform.googleapis.com"
+        url = (
+            f"https://{host}/v1/projects/{self.gcp_project}/locations/{loc}"
+            f"/publishers/google/models/{self.vertex_image_model}:generateContent"
+        )
+        full_prompt = f"{prompt}, {self.style_suffix}"
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": full_prompt}]}],
+            "generationConfig": {
+                "responseModalities": ["IMAGE"],
+                "imageConfig": {"aspectRatio": "9:16"},
+            },
+        }
+        backoffs = [10, 20, 35]
+        for attempt_idx in range(len(backoffs) + 1):
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                )
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts") or []
+                for p in parts:
+                    inline = p.get("inlineData") or {}
+                    if inline.get("data"):
+                        return base64.b64decode(inline["data"])
+                log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data.")
+                return None
+            except Exception as e:
+                code = getattr(e, "code", None)
+                body = ""
+                if hasattr(e, "read"):
+                    try:
+                        body = e.read().decode("utf-8", errors="replace")[:260]
+                    except Exception:
+                        pass
+                if code in (429, 503) and attempt_idx < len(backoffs):
+                    wait_s = backoffs[attempt_idx]
+                    log.warning(f"Vertex AI image HTTP {code} (attempt {attempt_idx + 1}); backing off {wait_s}s...")
+                    time.sleep(wait_s)
+                    continue
+                log.warning(f"Vertex AI image ({self.vertex_image_model}) failed: {e} {body}")
+                return None
         return None
 
     def _generate_flux_pollinations(self, prompt: str, seed: int) -> Optional[bytes]:
@@ -247,7 +343,36 @@ class MediaDispatcher:
             log.warning(f"Wikimedia Commons fallback failed: {e}")
         return None
 
-    def dispatch_media(self, shot_cards: List[dict], production_id: str, seed_salt: int = 0) -> List[Path]:
+    @staticmethod
+    def _build_character_lock(prompt: str, character_bible: Optional[List[dict]], category: str = "") -> str:
+        """Append consistent character design locks from character_bible for any character mentioned in prompt."""
+        parts: List[str] = []
+        p_low = prompt.lower()
+        for ch in character_bible or []:
+            if not isinstance(ch, dict):
+                continue
+            name = str(ch.get("name") or "").strip()
+            app = str(ch.get("appearance") or "").strip()
+            prop = str(ch.get("signature_prop") or "").strip()
+            if name and name.lower() in p_low and app:
+                desc = f"{name}: {app}"
+                if prop and prop.lower() != "none" and prop.lower() not in app.lower():
+                    desc += f", prop: {prop}"
+                parts.append(desc)
+        if category == "mythic":
+            parts.append("authentic ancient Indian epic aesthetic, consistent character design across shots, natural human proportions, no Western elf ears, no random horns unless specified")
+        if not parts:
+            return prompt
+        return f"{prompt}. Character design lock: {'; '.join(parts)}"
+
+    def dispatch_media(
+        self,
+        shot_cards: List[dict],
+        production_id: str,
+        seed_salt: int = 0,
+        character_bible: Optional[List[dict]] = None,
+        category: str = "",
+    ) -> List[Path]:
         """
         Generates one 1080x1920 image per shot card. `seed_salt` (the QA attempt
         number) changes every seed so a retry produces different images.
@@ -262,9 +387,10 @@ class MediaDispatcher:
 
         for i, card in enumerate(shot_cards, 1):
             target_path = scenes_dir / f"shot_{i:02d}.jpg"
-            vis_prompt = card.get("visual_prompt", f"Cinematic tech scene {i}")
+            raw_vis_prompt = card.get("visual_prompt", f"Cinematic scene {i}")
+            vis_prompt = self._build_character_lock(raw_vis_prompt, character_bible, category=category)
             overlay_text = card.get("overlay_text", "")
-            seed = int(hashlib.md5(f"{vis_prompt}_{i}_{seed_salt}".encode()).hexdigest()[:8], 16) % 100000
+            seed = int(hashlib.md5(f"{raw_vis_prompt}_{i}_{seed_salt}".encode()).hexdigest()[:8], 16) % 100000
 
             image_bytes = None
             source_used = "none"
@@ -274,7 +400,15 @@ class MediaDispatcher:
             if image_bytes:
                 source_used = "opengenai_gpu_flux"
 
-            # 2. Pollinations FLUX (with inter-shot pacing to prevent 429s)
+            # 2. Vertex AI Gemini Image (billed to GCP_PROJECT_ID, zero AI Studio prepayment needed)
+            if not image_bytes:
+                if i > 1 and self.vertex_image_enabled:
+                    time.sleep(2.0)
+                image_bytes = self._generate_vertex_image(vis_prompt)
+                if image_bytes:
+                    source_used = "vertex_gemini_image"
+
+            # 3. Pollinations FLUX (with inter-shot pacing to prevent 429s)
             if not image_bytes:
                 if i > 1:
                     time.sleep(4.0)

@@ -57,7 +57,7 @@
         }
       ],
       "bgm_mood": "calm",
-      "script_words_target": 140
+      "script_words_target": 170
     },
     "psychology": {
       "default_speaker": "narrator_smooth",

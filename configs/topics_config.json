@@ -35,6 +35,20 @@
     {"url": "https://indianexpress.com/section/explained/feed/", "source": "ie_explained", "pillar": null},
     {"url": "https://feeds.feedburner.com/gadgets360-latest", "source": "gadgets360", "pillar": null}
   ],
+  "primary_sources": [
+    {
+      "title": "Karna vs Arjun: Chariot Wheel Curse & Anjalika Astra (Mahabharat Part 3)",
+      "url": "https://www.wisdomlib.org/hinduism/book/the-mahabharata-mohan/d/doc825827.html,https://www.wisdomlib.org/hinduism/book/the-mahabharata-mohan/d/doc825828.html",
+      "source": "wisdomlib_mahabharata_kmg",
+      "pillar": "mythic"
+    },
+    {
+      "title": "Mahabharat Book 8: Karna Parva Primary Text",
+      "url": "https://www.wisdomlib.org/hinduism/book/the-mahabharata-mohan/d/doc825735.html",
+      "source": "wisdomlib_mahabharata_kmg",
+      "pillar": "mythic"
+    }
+  ],
   "wikipedia_topics": [
     {"slug": "Kailasa_Temple,_Ellora", "pillar": "mythic"},
     {"slug": "Jagannath_Temple,_Puri", "pillar": "mythic"},
