@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -400,9 +401,12 @@ class StudioAgent:
 
     # ── Vertex AI Call ────────────────────────────────────────────────
 
-    def _token(self) -> Optional[str]:
-        if self._vertex_token and time.time() < self._vertex_token_expiry:
+    def _token(self, force_refresh: bool = False) -> Optional[str]:
+        if not force_refresh and self._vertex_token and time.time() < self._vertex_token_expiry:
             return self._vertex_token
+        if force_refresh:
+            self._vertex_token = None
+            self._vertex_token_expiry = 0.0
         tok = _get_vertex_token()
         if tok:
             self._vertex_token = tok
@@ -412,9 +416,6 @@ class StudioAgent:
     def _call_vertex(self, contents: List[dict]) -> dict:
         if not self.project:
             raise RuntimeError("GCP_PROJECT_ID is not set in .env.")
-        tok = self._token()
-        if not tok:
-            raise RuntimeError("Could not obtain GCP access token (ADC/gcloud).")
         host = "aiplatform.googleapis.com" if self.location == "global" else f"{self.location}-aiplatform.googleapis.com"
         url = f"https://{host}/v1/projects/{self.project}/locations/{self.location}/publishers/google/models/{self.model}:generateContent"
         now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S %Z (%A)")
@@ -426,13 +427,25 @@ class StudioAgent:
             "tools": [{"functionDeclarations": TOOL_DECLARATIONS}],
             "generationConfig": {"temperature": 0.3},
         }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        body = json.dumps(payload).encode("utf-8")
+        for attempt in range(2):
+            tok = self._token(force_refresh=(attempt == 1))
+            if not tok:
+                raise RuntimeError("Could not obtain GCP access token (ADC/gcloud).")
+            req = urllib.request.Request(
+                url,
+                data=body,
+                headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and attempt == 0:
+                    log.warning("Vertex HTTP 401 (expired token); clearing cache and refreshing...")
+                    continue
+                raise
+        raise RuntimeError("Vertex call failed after token refresh retry.")
 
     def _to_openai_tools(self) -> List[dict]:
         def _lower_types(schema: dict) -> dict:
@@ -464,7 +477,8 @@ class StudioAgent:
         api_key = env("GROQ_API_KEY", "")
         if not api_key:
             raise RuntimeError("GROQ_API_KEY is not set for fallback.")
-        groq_model = env("GROQ_AGENT_MODEL", "llama-3.3-70b-versatile")
+        primary = env("GROQ_AGENT_MODEL", env("GROQ_MODEL", "openai/gpt-oss-120b"))
+        candidate_models = list(dict.fromkeys([primary, "openai/gpt-oss-120b", "openai/gpt-oss-20b"]))
         now_ist = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S %Z (%A)")
         sys_text = f"{SYSTEM_INSTRUCTION}{self._format_long_term_memory()}\n\nCURRENT IST TIME: {now_ist}"
         messages: List[dict] = [{"role": "system", "content": sys_text}]
@@ -502,20 +516,33 @@ class StudioAgent:
                 if txt:
                     messages.append({"role": role, "content": txt})
 
-        payload = {
-            "model": groq_model,
-            "messages": messages,
-            "tools": self._to_openai_tools(),
-            "tool_choice": "auto",
-            "temperature": 0.3,
-        }
-        req = urllib.request.Request(
-            "https://api.groq.com/openai/v1/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": "AlmightyAnandStudio/2.0"},
-        )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            gdata = json.loads(resp.read().decode("utf-8"))
+        gdata = None
+        last_err: Optional[Exception] = None
+        for groq_model in candidate_models:
+            payload = {
+                "model": groq_model,
+                "messages": messages,
+                "tools": self._to_openai_tools(),
+                "tool_choice": "auto",
+                "temperature": 0.3,
+            }
+            req = urllib.request.Request(
+                "https://api.groq.com/openai/v1/chat/completions",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": "AlmightyAnandStudio/2.0"},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    gdata = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                last_err = e
+                if e.code in (404, 429, 500, 502, 503, 504):
+                    log.warning(f"Groq fallback model '{groq_model}' failed (HTTP {e.code}); trying next model...")
+                    continue
+                raise
+        if gdata is None:
+            raise last_err or RuntimeError("All Groq fallback models failed.")
         msg = ((gdata.get("choices") or [{}])[0].get("message")) or {}
         out_parts: List[dict] = []
         for tc in msg.get("tool_calls") or []:

@@ -122,3 +122,74 @@ def test_handle_turn_falls_back_to_groq_when_vertex_fails(tmp_path, monkeypatch)
     )
     reply = agent.handle_turn("hi")
     assert reply == "Groq backup reply!"
+
+
+def test_call_vertex_refreshes_token_on_401(monkeypatch):
+    import io
+    import urllib.error
+
+    tokens = iter(["stale-tok", "fresh-tok"])
+    monkeypatch.setattr(studio_agent, "_get_vertex_token", lambda: next(tokens))
+
+    seen_auth = []
+
+    class FakeResp:
+        def __init__(self, body):
+            self._buf = io.BytesIO(body)
+
+        def read(self):
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=90):
+        auth = req.get_header("Authorization")
+        seen_auth.append(auth)
+        if auth == "Bearer stale-tok":
+            raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, None)
+        return FakeResp(json.dumps({"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}}]}).encode())
+
+    monkeypatch.setattr(studio_agent.urllib.request, "urlopen", fake_urlopen)
+    agent = StudioAgent(dry_run=True)
+    agent.project = "test-proj"
+    res = agent._call_vertex([{"role": "user", "parts": [{"text": "hi"}]}])
+    assert res["candidates"][0]["content"]["parts"][0]["text"] == "ok"
+    assert seen_auth == ["Bearer stale-tok", "Bearer fresh-tok"]
+
+
+def test_call_groq_fallback_tries_20b_on_404(monkeypatch):
+    import io
+    import urllib.error
+
+    monkeypatch.setattr(studio_agent, "env", lambda k, d="": "fake-key" if k == "GROQ_API_KEY" else d)
+    seen_models = []
+
+    class FakeResp:
+        def __init__(self, body):
+            self._buf = io.BytesIO(body)
+
+        def read(self):
+            return self._buf.read()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=60):
+        body = json.loads(req.data.decode("utf-8"))
+        seen_models.append(body["model"])
+        if body["model"] == "openai/gpt-oss-120b":
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return FakeResp(json.dumps({"choices": [{"message": {"content": "from-20b"}}]}).encode())
+
+    monkeypatch.setattr(studio_agent.urllib.request, "urlopen", fake_urlopen)
+    agent = StudioAgent(dry_run=True)
+    res = agent._call_groq_fallback([{"role": "user", "parts": [{"text": "hi"}]}])
+    assert seen_models == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+    assert res["candidates"][0]["content"]["parts"][0]["text"] == "from-20b"
