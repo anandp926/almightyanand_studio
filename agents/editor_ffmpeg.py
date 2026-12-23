@@ -591,7 +591,12 @@ class EditorFFmpeg:
                         reuse_cache=reuse_image_cache,
                     )
                 except Exception as media_err:
-                    if not use_remotion:
+                    allow_vec_fallback = use_remotion and (explicit_vector or env_bool("ALLOW_VECTOR_FALLBACK", False))
+                    if not allow_vec_fallback:
+                        log.error(
+                            f"❌ MediaDispatcher failed for style '{active_visual_style()[0]}' ({media_err}); "
+                            "refusing silent downgrade to vector_motion SVGs."
+                        )
                         raise
                     log.warning(f"⚠️ MediaDispatcher unavailable ({media_err}); falling back to vector_motion SVG templates")
                     scene_images = []
@@ -609,6 +614,8 @@ class EditorFFmpeg:
                     scene_images,
                     target_mp4,
                     production_id=production_id,
+                    voice_track=track,
+                    voice_wav=voice_audio,
                 )
                 if is_vector_motion and not scene_images and target_mp4.exists():
                     step = max(0.5, target_duration / 6.5)

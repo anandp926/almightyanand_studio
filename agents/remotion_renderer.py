@@ -91,6 +91,8 @@ def render_with_remotion(
     output_mp4: Path,
     production_id: str = "remotion_job",
     handle: Optional[str] = None,
+    voice_track=None,
+    voice_wav: Optional[Path] = None,
 ) -> Path:
     """Render a full 9:16 Short via Remotion from script_data + media_paths."""
     handle = handle or load_studio_config().get("handle", "@almightyanand")
@@ -113,22 +115,27 @@ def render_with_remotion(
     job_public.mkdir(parents=True, exist_ok=True)
 
     try:
-        voice_wav = job_public / "voice_raw.wav"
+        voice_wav_out = job_public / "voice_raw.wav"
         ass_tmp = job_public / "captions.ass"
-        vt = asyncio.run(
-            editor.generate_voice_and_subtitles(
-                script_data.get("narration_script_hinglish", ""),
-                voice_wav,
-                ass_tmp,
-                shot_cards=cards,
-                category=category,
+        if voice_track is not None and voice_wav is not None and Path(voice_wav).exists():
+            shutil.copy2(voice_wav, voice_wav_out)
+            vt = voice_track
+            log.info(f"♻️ Reusing synthesized voice track ({vt.duration:.2f}s) for Remotion render.")
+        else:
+            vt = asyncio.run(
+                editor.generate_voice_and_subtitles(
+                    script_data.get("narration_script_hinglish", ""),
+                    voice_wav_out,
+                    ass_tmp,
+                    shot_cards=cards,
+                    category=category,
+                )
             )
-        )
         total_duration = vt.duration + 0.8
         seg_durations = plan_scene_durations(vt.speech_durations, len(cards), total_duration)
         roles = [c.get("role", "build") for c in cards]
 
-        whisper_words = extract_word_timings(voice_wav)
+        whisper_words = extract_word_timings(voice_wav_out)
         synced_cues = align_cues_with_whisper(vt.cues, whisper_words)
 
         scene_starts = []
@@ -138,7 +145,7 @@ def render_with_remotion(
             cursor += d
 
         mixed_audio = _mix_audio(
-            voice_wav,
+            voice_wav_out,
             job_public / "mix.mp3",
             total_duration,
             category,

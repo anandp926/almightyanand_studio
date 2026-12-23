@@ -93,6 +93,54 @@ class DispatchedMediaManifest:
     dispatched_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
+_IMAGE_SAFETY_REPLACEMENTS = [
+    (r"\bblood[-\s]*stained\b", "battle-worn"),
+    (r"\bblood\s+splatters?\b", "dark crimson embers"),
+    (r"\bbloody\b", "crimson-lit"),
+    (r"\bblood\b", "crimson energy"),
+    (r"\bdead\s+bodies\b", "fallen silhouettes"),
+    (r"\bcorpses?\b", "fallen armor"),
+    (r"\bmassacres?\b", "dramatic night battle"),
+    (r"\bslaughter(?:ed|ing)?\b", "fierce clash"),
+    (r"\bdecapitat(?:ed|ing|ion)\b", "defeated"),
+    (r"\bbehead(?:ed|ing)?\b", "defeated"),
+    (r"\bsever(?:ed|ing)\b", "broken"),
+    (r"\bgory\b", "intense"),
+    (r"\bgore\b", "shadowy dust"),
+    (r"\bstab(?:bed|bing)?\b", "struck"),
+    (r"\bmurder(?:ed|ing)?\b", "clash"),
+    (r"\bkill(?:ed|ing)?\b", "defeat"),
+    (r"\bmutilat(?:ed|ing|ion)\b", "battle-scarred"),
+    (r"\bvisceral\b", "dramatic"),
+    (r"\bbrutal\b", "intense"),
+    (r"\bcuts?\s+through\b", "sweeps past"),
+    (r"\bcutting\s+through\b", "sweeping past"),
+]
+
+
+def soften_image_prompt(prompt: str) -> str:
+    """Replace graphic/violent words with policy-safe cinematic phrasing for image safety retries."""
+    out = prompt or ""
+    for pattern, repl in _IMAGE_SAFETY_REPLACEMENTS:
+        out = re.sub(pattern, repl, out, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", out).strip()
+
+
+def _extract_vertex_block_reason(data: dict) -> str:
+    pf = data.get("promptFeedback") or {}
+    if pf.get("blockReason"):
+        return str(pf["blockReason"])
+    cand = (data.get("candidates") or [{}])[0] or {}
+    if cand.get("finishReason"):
+        return str(cand["finishReason"])
+    return ""
+
+
+def _is_safety_block(reason: str) -> bool:
+    r = (reason or "").upper()
+    return any(tok in r for tok in ("SAFETY", "PROHIBITED", "BLOCK", "POLICY"))
+
+
 class MediaDispatcher:
     def __init__(self, dry_run: bool = False):
         self.dry_run = dry_run
@@ -194,16 +242,18 @@ class MediaDispatcher:
             f"https://{host}/v1/projects/{self.gcp_project}/locations/{loc}"
             f"/publishers/google/models/{self.vertex_image_model}:generateContent"
         )
-        full_prompt = f"{prompt}, {self.style_suffix}"
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": full_prompt}]}],
-            "generationConfig": {
-                "responseModalities": ["IMAGE"],
-                "imageConfig": {"aspectRatio": "9:16"},
-            },
-        }
+        current_prompt = prompt
+        softened_tried = False
         backoffs = [10, 20, 35]
         for attempt_idx in range(len(backoffs) + 1):
+            full_prompt = f"{current_prompt}, {self.style_suffix}"
+            payload = {
+                "contents": [{"role": "user", "parts": [{"text": full_prompt}]}],
+                "generationConfig": {
+                    "responseModalities": ["IMAGE"],
+                    "imageConfig": {"aspectRatio": "9:16"},
+                },
+            }
             try:
                 req = urllib.request.Request(
                     url,
@@ -217,12 +267,27 @@ class MediaDispatcher:
                     inline = p.get("inlineData") or {}
                     if inline.get("data"):
                         return base64.b64decode(inline["data"])
+                reason = _extract_vertex_block_reason(data)
+                reason_tag = f" [reason={reason}]" if reason else ""
+                if not softened_tried:
+                    softened = soften_image_prompt(current_prompt)
+                    softened_tried = True
+                    if softened != current_prompt:
+                        current_prompt = softened
+                        log.warning(
+                            f"Vertex AI ({self.vertex_image_model}) returned no image data{reason_tag} "
+                            f"(attempt {attempt_idx + 1}); retrying immediately with policy-safe phrasing..."
+                        )
+                        continue
+                if _is_safety_block(reason):
+                    log.warning(f"Vertex AI ({self.vertex_image_model}) blocked prompt{reason_tag}; stopping retries for this shot.")
+                    return None
                 if attempt_idx < len(backoffs):
                     wait_s = backoffs[attempt_idx]
-                    log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data (attempt {attempt_idx + 1}); retrying in {wait_s}s...")
+                    log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data{reason_tag} (attempt {attempt_idx + 1}); retrying in {wait_s}s...")
                     time.sleep(wait_s)
                     continue
-                log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data.")
+                log.warning(f"Vertex AI ({self.vertex_image_model}) returned no image data{reason_tag}.")
                 return None
             except Exception as e:
                 code = getattr(e, "code", None)
@@ -277,6 +342,8 @@ class MediaDispatcher:
                         log.warning(f"Pollinations returned small payload ({len(data)} bytes) on attempt {attempt}")
                 except Exception as e:
                     log.warning(f"Pollinations attempt {attempt} failed on {url.split('?')[0][:80]}: {e}")
+                    if getattr(e, "code", None) == 402:
+                        break
                 if attempt < len(backoffs):
                     time.sleep(wait_s)
         return None
