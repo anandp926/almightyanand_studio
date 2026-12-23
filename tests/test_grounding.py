@@ -6,6 +6,7 @@ from agents.script_director import (
     ScriptGroundingError,
     build_short_description,
     extract_numbers,
+    extract_word_numbers,
     load_affiliate_links,
     verify_grounding,
 )
@@ -44,6 +45,33 @@ def _script(**overrides):
 
 def test_extract_numbers_normalises_separators():
     assert extract_numbers("Rs 1,00,000 and 2.5% by 2026.") == {"100000", "2.5", "2026"}
+
+
+def test_extract_word_numbers():
+    assert extract_word_numbers("trained in the art for thirteen years") == {"13"}
+    assert extract_word_numbers("twenty-four hours, ten minutes, four and ten") == {"24", "10", "4"}
+    assert extract_word_numbers("one hundred and eight arrows and two thousand five hundred") == {"108", "2500"}
+    assert extract_word_numbers("ten two, twenty twelve, twenty five six, someone") == {"10", "2", "20", "12", "25", "6"}
+
+
+def test_spelled_out_number_in_source_allows_digit_in_script():
+    src = (
+        "Both were Balarama's students and had trained in the art for thirteen years. "
+        "The fight lasted all day beside the lake before the final blow."
+    )
+    script = _script(
+        short_01_title="Bheema vs Duryodhana ka Final Duel #Shorts",
+        short_01_hook_hinglish="13 saal ki training ka natija aaj dikhne wala tha...",
+        short_01_script_hinglish="13 saal ki training ke baad dono warriors aamne saamne the.",
+        claims=[
+            {"claim": "Trained for thirteen years", "source_quote": "had trained in the art for thirteen years"},
+            {"claim": "Both were Balarama's students", "source_quote": "Both were Balarama's students and had trained"},
+        ],
+    )
+    assert verify_grounding(script, src, "Bheema vs Duryodhana") == []
+    # A digit that is neither written as digits nor words in the source is still rejected.
+    script["short_01_script_hinglish"] = "14 saal ki training ke baad dono warriors aamne saamne the."
+    assert any("14" in p for p in verify_grounding(script, src, "Bheema vs Duryodhana"))
 
 
 def test_grounded_script_passes():

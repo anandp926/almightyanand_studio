@@ -319,6 +319,68 @@ def _normalize_for_match(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+_EN_UNITS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+    "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    "nineteen": 19,
+}
+_EN_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_EN_SCALES = {"hundred": 100, "thousand": 1000}
+
+
+def extract_word_numbers(text: str) -> set:
+    """Spelled-out English cardinal numbers in `text` as digit strings (e.g. 'thirteen' -> '13')."""
+    numbers = set()
+    # Keep punctuation (except hyphens) as tokens so separate numbers never merge.
+    tokens = re.findall(r"[a-z]+|[^\sa-z-]", (text or "").lower())
+    current = 0
+    total = 0
+    active = False
+
+    def _flush() -> None:
+        nonlocal current, total, active
+        if active:
+            numbers.add(str(total + current))
+            current = 0
+            total = 0
+            active = False
+
+    for tok in tokens:
+        if tok in _EN_UNITS:
+            val = _EN_UNITS[tok]
+            tail = current % 100
+            can_extend = active and val != 0 and (tail == 0 or (tail >= 20 and tail % 10 == 0 and val < 10))
+            if active and not can_extend:
+                _flush()
+            current += val
+            active = True
+        elif tok in _EN_TENS:
+            if active and current % 100 != 0:
+                _flush()
+            current += _EN_TENS[tok]
+            active = True
+        elif tok in _EN_SCALES:
+            scale = _EN_SCALES[tok]
+            if scale == 100:
+                current = (current or 1) * 100
+            else:
+                total += (current or 1) * scale
+                current = 0
+            active = True
+        elif tok == "and" and active and (current >= 100 or total >= 1000):
+            # Support "one hundred and eight" without merging "four and ten".
+            continue
+        else:
+            _flush()
+    _flush()
+    return numbers
+
+
 def extract_numbers(text: str) -> set:
     """Figures in `text`, with thousands separators removed: '1,00,000' -> '100000'."""
     numbers = set()
@@ -407,7 +469,8 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
     if valid_claims < MIN_CLAIMS:
         problems.append(f"only {valid_claims} verified claims; need at least {MIN_CLAIMS}")
 
-    allowed_numbers = extract_numbers(f"{title}\n{source_context}")
+    source_with_title = f"{title}\n{source_context}"
+    allowed_numbers = extract_numbers(source_with_title) | extract_word_numbers(source_with_title)
     script_for_nums = re.sub(
         r"\b(?:part|episode|ep|clue|scene|shot)\s*#?\d+(?:/\d+)?\b",
         "",
@@ -478,7 +541,7 @@ def validate_tts_text(tts_text: str, caption: str) -> bool:
     tts_text, caption = (tts_text or "").strip(), (caption or "").strip()
     if not tts_text or not caption or not has_devanagari(tts_text):
         return False
-    if not extract_numbers(tts_text) <= extract_numbers(caption):
+    if not extract_numbers(tts_text) <= (extract_numbers(caption) | extract_word_numbers(caption)):
         return False
     caption_words = set(re.findall(r"[a-z]+", caption.lower()))
     tts_latin = set(re.findall(r"[a-z]{2,}", tts_text.lower()))
@@ -805,7 +868,9 @@ class ScriptDirector:
             feedback_block = (
                 "\nYOUR PREVIOUS ATTEMPT WAS REJECTED BY THE FACT-CHECKER. Fix every item:\n"
                 + "\n".join(f"- {p}" for p in feedback)
-                + "\nRemove any figure or claim you cannot support with a verbatim quote from the source.\n"
+                + "\nRemove any figure or claim you cannot support with a verbatim quote from the source. "
+                "If a specific figure is listed above as not found, delete that exact number everywhere "
+                "(script, title, hook, overlay_text, badge_text).\n"
             )
 
         return f"""Write an original YouTube Short script package for Almighty Anand.
