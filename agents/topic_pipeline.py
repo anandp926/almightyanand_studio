@@ -59,6 +59,8 @@ def select_grounded_package(
     if override_topic:
         candidate = _manual_candidate(scout, override_topic, source_url)
         context = build_source_context(candidate.title, source_url=candidate.source_url) if source_url else ""
+        if source_url:
+            log.info(f"🔗 Source URL: {source_url} ({len(context)} chars)")
         if source_url and not is_sufficient(context):
             raise NoPublishableTopicError(
                 f"Only {len(context)} chars of text at {source_url}; need {min_source_chars()}."

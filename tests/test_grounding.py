@@ -112,6 +112,34 @@ def test_quote_match_ignores_case_and_punctuation():
     assert verify_grounding(ok, SOURCE, TITLE) == []
 
 
+def test_quote_match_ignores_unicode_diacritics():
+    src = "Bhīma struck Duryodhana’s thighs for the Pāṇḍavas and Draupadī beside the lake."
+    script = _script(
+        short_01_title="Bhima vs Duryodhana ka Final Duel #Shorts",
+        short_01_hook_hinglish="Duryodhana ke khilaf Bhima ka aakhiri prahaar...",
+        short_01_script_hinglish="Bhima ne Duryodhana ki janghon par prahaar kiya.",
+        claims=[
+            {"claim": "x", "source_quote": "Bhima struck Duryodhana's thighs"},
+            {"claim": "y", "source_quote": "for the Pandavas and Draupadi beside the lake"},
+        ],
+    )
+    assert verify_grounding(script, src, "Bhima vs Duryodhana") == []
+
+
+def test_tense_mismatch_quote_fails_and_suggests_exact_source_text():
+    src = (
+        "He advises Bhima to fight with deception, as that is the only way he can defeat Duryodhana. "
+        "Both warriors engage in a fierce mace battle."
+    )
+    script = _script(claims=[
+        {"claim": "x", "source_quote": "He advised Bhima to fight with deception, as that is the only way he can defeat Duryodhana."},
+        {"claim": "y", "source_quote": "Both warriors engage in a fierce mace battle"},
+    ])
+    problems = verify_grounding(script, src, "Bhima vs Duryodhana")
+    assert any("not verbatim" in p for p in problems)
+    assert any("He advises Bhima to fight with deception" in p for p in problems)
+
+
 def _topic(**kw):
     base = {"title": TITLE, "category": "finance", "source": "test", "source_url": "https://x.test/a", "source_context": SOURCE}
     base.update(kw)

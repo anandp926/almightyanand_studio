@@ -33,6 +33,8 @@ import json
 import logging
 import re
 import shutil
+import unicodedata
+from difflib import SequenceMatcher
 import subprocess
 import time
 import urllib.error
@@ -314,9 +316,39 @@ def build_long_form_description(summary: str, affiliates: List[dict]) -> str:
 # ── Grounding verification ────────────────────────────────────────────
 
 def _normalize_for_match(text: str) -> str:
-    t = (text or "").lower()
+    t = unicodedata.normalize("NFKD", text or "")
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).lower()
     t = re.sub(r"[^\w\s]", " ", t)
     return re.sub(r"\s+", " ", t).strip()
+
+
+def _closest_source_snippet(quote: str, source_text: str, min_ratio: float = 0.65) -> str:
+    """Return the closest sentence/clause in `source_text` to help the LLM fix minor quote drift on retry."""
+    q_norm = _normalize_for_match(quote)
+    if not q_norm or not source_text:
+        return ""
+    candidates = [
+        c.strip()
+        for c in re.split(r"(?<=[.!?])\s+|\n+", source_text)
+        if len(_normalize_for_match(c).split()) >= MIN_QUOTE_WORDS
+    ]
+    best_text, best_score = "", 0.0
+    q_len = max(1, len(q_norm.split()))
+    for cand in candidates:
+        c_norm = _normalize_for_match(cand)
+        score = SequenceMatcher(None, q_norm, c_norm).ratio()
+        # Also check sliding windows when a candidate sentence is much longer than the quote.
+        c_words = c_norm.split()
+        if len(c_words) > q_len + 4:
+            raw_words = cand.split()
+            for start in range(0, max(1, len(raw_words) - q_len + 1)):
+                win_raw = " ".join(raw_words[start:start + q_len + 2])
+                win_score = SequenceMatcher(None, q_norm, _normalize_for_match(win_raw)).ratio()
+                if win_score > best_score:
+                    best_score, best_text = win_score, win_raw
+        if score > best_score:
+            best_score, best_text = score, cand
+    return best_text[:240] if best_score >= min_ratio else ""
 
 
 _EN_UNITS = {
@@ -463,7 +495,9 @@ def verify_grounding(live_data: dict, source_context: str, title: str) -> List[s
         if len(quote_norm.split()) < MIN_QUOTE_WORDS:
             problems.append(f"claim {i}: source_quote is shorter than {MIN_QUOTE_WORDS} words")
         elif not verbatim_ok:
-            problems.append(f"claim {i}: source_quote is not verbatim from the source: \"{quote[:120]}\"")
+            closest = _closest_source_snippet(quote, source_context)
+            hint = f' Closest exact text in SOURCE: "{closest}"' if closest else ""
+            problems.append(f'claim {i}: source_quote is not verbatim from the source: "{quote[:120]}".{hint}')
         else:
             valid_claims += 1
     if valid_claims < MIN_CLAIMS:
@@ -869,6 +903,8 @@ class ScriptDirector:
                 "\nYOUR PREVIOUS ATTEMPT WAS REJECTED BY THE FACT-CHECKER. Fix every item:\n"
                 + "\n".join(f"- {p}" for p in feedback)
                 + "\nRemove any figure or claim you cannot support with a verbatim quote from the source. "
+                "For any source_quote mismatch, copy the exact wording from SOURCE character-for-character "
+                "(do NOT change verb tense such as advises/advised or manages/managed). "
                 "If a specific figure is listed above as not found, delete that exact number everywhere "
                 "(script, title, hook, overlay_text, badge_text).\n"
             )
